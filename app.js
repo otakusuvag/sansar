@@ -356,12 +356,13 @@ const weatherKinds={
  mars:'Тоосон шуурга',jupiter:'Аянгатай шуурга',saturn:'Аянгатай шуурга',
  uranus:'Хүчтэй салхи',neptune:'Хүчтэй салхи'
 }
-const activeWeather=new Set()
+const activeWeather=new Set(Object.keys(weatherKinds))
+function weatherOn(b){return !panorama&&activeWeather.has(b.id)}
 function weatherButton(){
  const b=surface,bt=$('climate'),label=weatherKinds[b.id]
  bt.hidden=panorama||!label
  if(bt.hidden)return
- const on=activeWeather.has(b.id)
+ const on=weatherOn(b)
  bt.setAttribute('aria-pressed',on)
  bt.title=on?'Тайван үе рүү буцах':label+' харуулах'
  const glyph=b.T===6||b.T===7?'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>':'<path d="M3 8h10a3 3 0 1 0-3-3 M2 12h17a2.5 2.5 0 1 0-2.5-2.5 M4 16h10a3 3 0 1 1-3 3"/>'
@@ -384,7 +385,7 @@ function airStep(b,U,p){
   site.airClock=now;site.dustStart=now;site.windAge=0;site.nextFlash=now+1.5;site.flashAt=-100
  }
  const dt=Math.min(.28,now-site.airClock);site.airClock=now
- const on=!panorama&&activeWeather.has(b.id)
+ const on=weatherOn(b)
  const a=U.squall.value+=((on?1:0)-U.squall.value)*(1-Math.exp(-dt*2.6))
  site.windAge+=dt*(1+a*(b.T===9?3.6:2.45))
  U.time.value=giant(b)?site.windAge:elapsed
@@ -1240,7 +1241,7 @@ function resetLand(){
  ][i]
  const rgb=c=>new V((c>>16)/255,((c>>8)&255)/255,(c&255)/255)
  const U={soil:{value:rgb(soil)},fog:{value:rgb(fog)},zenith:{value:rgb(zenith)},haze:{value:depth},solar:{value:solar},
-  squall:{value:0},airAge:{value:0},charge:{value:0},discharge:{value:new V()},
+  squall:{value:Number(weatherOn(b))},airAge:{value:0},charge:{value:0},discharge:{value:new V()},
   time:{value:elapsed},field:{value:randomField()},weather:{value:acquire('clouds')},lightDir:{value:new V(.54,.3,-1).normalize()},
   imageP:{value:i===3||panorama?acquire(b.id+'P'):null},spaceMap:{value:acquire('space')},earthMap:{value:acquire(i===10?'moon':'earth')}}
  const vol=b===sun||giant(b)
