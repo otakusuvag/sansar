@@ -1,0 +1,6 @@
+* text=auto eol=lf
+atlas.js -diff
+landscapes.js -diff
+skies.js -diff
+catalog.js -diff
+three.min.js -diff

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#030610">
+<title>Нарны аймаг 3D</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Нарны аймгийн интерактив 3D дүрслэл"></canvas>
+<div id="mk"></div><div id="shade"></div><div id="fade"></div>
+<header>
+ <button id="home" title="Нарны аймгийг бүхэлд нь харах">
+  <svg class="logo" viewBox="0 0 50 50"><circle cx="25" cy="25" r="15" stroke-width="1.8"/><circle cx="25" cy="25" r="7.4" fill="currentColor" stroke="none"/><ellipse cx="25" cy="25" rx="26" ry="8" transform="rotate(-36 25 25)" stroke-width="1.65"/><circle cx="39" cy="11" r="3.7" fill="currentColor" stroke="#050810"/></svg>
+  <span>Нарны аймаг</span><small>3D</small>
+ </button>
+ <div class="clock glass" id="clock">
+  <button id="now" title="Одоогийн цагт очих" data-icon="cal"><time id="date"></time></button><i></i>
+  <button id="slow" title="Удаашруулах" data-icon="slow"></button><button id="play" title="Түр зогсоох" data-icon="pause"></button><button id="fast" title="Хурдасгах" data-icon="fast"></button>
+  <button id="spd" title="Хурд сонгох"></button>
+ </div>
+ <section id="speeds" class="popover glass" hidden></section>
+ <div id="tools">
+  <button id="language" class="round glass" title="Switch to English">EN</button>
+  <button id="galaxy" class="glass" title="Сүүн замыг бүтнээр нь харах"><svg viewBox="0 0 24 24"><path d="M2 12c1-7 12-12 16-6 4 5-3 13-8 9-3-2 0-6 3-5M22 12c-1 7-12 12-16 6-4-5 3-13 8-9 3 2 0 6-3 5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg><span>Сүүн зам</span></button>
+  <button id="layers" class="round glass" data-icon="layers" title="Харагдац"></button>
+  <button id="help" class="round glass" data-icon="help" title="Удирдлага ба эх сурвалж"></button>
+  <button id="full" class="round glass" data-icon="full" title="Дэлгэц дүүргэх"></button>
+ </div>
+ <section id="options" class="popover glass" hidden>
+  <button id="tO" data-icon="orbit">Тойрог зам</button><button id="tL" data-icon="tag">Нэрс</button>
+  <button id="overview" data-icon="system">Бүх тойрог зам</button>
+  <button id="visitHole" data-icon="orbit">Sagittarius A*</button><div id="destinations"></div>
+ </section>
+</header>
+<main id="info">
+ <div class="eyebrow" id="kind"></div><h1 id="name"></h1>
+ <p id="intro"></p>
+ <button id="more">Дэлгэрэнгүй <span data-icon="arrow"></span></button>
+ <dl id="quick"></dl>
+ <button id="land" class="primary"></button>
+</main>
+<section id="far" hidden>
+ <div class="eyebrow" id="farType"></div>
+ <h1 class="long" id="farName"></h1>
+ <p id="farIntro"></p>
+ <button id="readFar">Дэлгэрэнгүй <span data-icon="arrow"></span></button>
+ <button id="special" hidden></button>
+ <div id="farDistance"></div>
+ <div id="levels"></div>
+</section>
+<div id="starTags"></div>
+<section id="ground" hidden>
+ <button id="return" class="glass" data-icon="back">Сансарт буцах</button>
+ <div class="eyebrow" id="viewtype"></div>
+ <button id="location" title="Дэлгэрэнгүй унших"></button>
+ <div id="place"></div>
+ <div id="landActions"><button id="photo" class="glass" hidden></button><button id="climate" class="glass" aria-pressed="false" hidden></button></div>
+</section>
+<div id="zoom" class="glass">
+ <button id="plus" data-icon="plus" title="Ойртуулах"></button>
+ <button id="minus" data-icon="minus" title="Холдуулах"></button>
+ <button id="reset" data-icon="target" title="Харагдацыг сэргээх"></button>
+</div>
+<div id="walk" class="glass" hidden>
+ <button data-dir="w" title="Урагш" data-icon="up"></button><button data-dir="a" title="Зүүн" data-icon="left"></button>
+ <button data-dir="s" title="Хойш" data-icon="down"></button><button data-dir="d" title="Баруун" data-icon="right"></button>
+</div>
+<div id="hint"></div>
+<nav id="dock" aria-label="Тэнгэрийн эрхэс"><div id="sc"></div></nav>
+<dialog id="modal" class="glass"><button id="close" class="round glass" data-icon="close" title="Хаах"></button><article id="article"></article></dialog>
+<div id="load"><div><div class="spinner"></div><b>Нарны аймаг</b><div id="lmsg">Дүрслэлийг бэлдэж байна…</div></div></div>
+
+<script>const ASSET={};</script>
+<script src="catalog.js"></script>
+<script src="atlas.js"></script>
+<script src="landscapes.js"></script>
+<script src="skies.js"></script>
+<script src="three.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
