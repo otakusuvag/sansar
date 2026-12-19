@@ -356,24 +356,22 @@ const weatherKinds={
  mars:'Тоосон шуурга',jupiter:'Аянгатай шуурга',saturn:'Аянгатай шуурга',
  uranus:'Хүчтэй салхи',neptune:'Хүчтэй салхи'
 }
-const activeWeather=new Set(Object.keys(weatherKinds))
-function weatherOn(b){return !panorama&&activeWeather.has(b.id)}
+// The switch only overrides the current visit, including camera resets.
+let weatherActive=false
 function weatherButton(){
  const b=surface,bt=$('climate'),label=weatherKinds[b.id]
  bt.hidden=panorama||!label
  if(bt.hidden)return
- const on=weatherOn(b)
+ const on=weatherActive
  bt.setAttribute('aria-pressed',on)
  bt.title=on?'Тайван үе рүү буцах':label+' харуулах'
  const glyph=b.T===6||b.T===7?'<path d="M13 2 4 14h7l-1 8 10-13h-8Z"/>':'<path d="M3 8h10a3 3 0 1 0-3-3 M2 12h17a2.5 2.5 0 1 0-2.5-2.5 M4 16h10a3 3 0 1 1-3 3"/>'
- bt.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+glyph+'</svg>'+label+'<i></i>'
+ bt.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+glyph+'</svg>'+label+'<span aria-hidden="true">'+(on?'Асаалттай':'Унтраалттай')+'</span><i></i>'
  localize(bt)
 }
 $('climate').onclick=()=>{
  if(!surface||panorama||!weatherKinds[surface.id])return
- const key=surface.id
- if(activeWeather.has(key))activeWeather.delete(key)
- else activeWeather.add(key)
+ weatherActive=!weatherActive
  site.nextFlash=performance.now()*.001+1.16
  site.flashAt=-100
  site.dustStart=performance.now()*.001
@@ -385,9 +383,10 @@ function airStep(b,U,p){
   site.airClock=now;site.dustStart=now;site.windAge=0;site.nextFlash=now+1.5;site.flashAt=-100
  }
  const dt=Math.min(.28,now-site.airClock);site.airClock=now
- const on=weatherOn(b)
+ const on=weatherActive
  const a=U.squall.value+=((on?1:0)-U.squall.value)*(1-Math.exp(-dt*2.6))
- site.windAge+=dt*(1+a*(b.T===9?3.6:2.45))
+ // Keep gusts continuous after slow frames without tying them to input events.
+ site.windAge+=Math.min(dt,.067)*(1+a*(b.T===9?3.6:2.45))
  U.time.value=giant(b)?site.windAge:elapsed
  U.airAge.value=now-site.dustStart
  if(b.id==='mars'&&site.sandVeil)site.sandVeil.visible=a>.005
@@ -1021,29 +1020,30 @@ const gasFS=`
  vec3 fieldCoord(vec3 p){
   #if BODY==6
    vec2 w=p.xz-vec2(1.3,-6.7);
-   float phi=5.2*exp(-length(w)*.255)-.024*time;
+   float phi=3.58*exp(-length(w)*.245);
    p.xz=mat2(cos(phi),sin(phi),-sin(phi),cos(phi))*w;
    p.x+=sin(p.z*1.8)*.38;
-   p.z*=1.38;
+   p.z*=1.14;
   #elif BODY==8
-   p.x*=.45;p.z*=1.6;
+   p.x*=.57;p.z=p.z*1.28+.54*sin(p.x*1.04+.4*sin(p.z));
   #elif BODY==9
-   p.x*=.51;p.z*=1.52;
+   p.x*=.62;p.z*=1.23;
    p.z+=.49*(n3(vec3(.15,p.z*.035,p.x*.073),.5)-.5);
   #endif
   return p*vec3(.046,.058,.055)+vec3(.11,.71,.4);
  }
- float vapor(vec3 p,float lod){
-  vec3 u=fieldCoord(p);
+ // Each octave has a different footprint along the view ray. Filtering them
+ // independently keeps sub-step detail from aliasing into moving stripes.
+ float vapor(vec3 u,float height,float lod){
   float coarse=n3(u,lod);
-  float fine=n3(u*3.29+vec3(.12+time*.002,.14+time*.0012,.23)+coarse*.117,lod+.53);
+  float fine=n3(u*3.29+vec3(.12+time*.002,.14+time*.0012,.23)+coarse*.077,lod+1.74);
   float air=(coarse*.65+fine*.35-.49)*4.65;
   #if BODY==8
    air*=.68;
   #elif BODY==9
    air+=.38*(fine-.5);
   #endif
-  return air*(1.+.48*squall)-p.y+.17*squall;
+  return air*(1.+.48*squall)-height+.17*squall;
  }
  float lane(float r,float lo,float hi,float aa){
   return smoothstep(lo-aa,lo+aa,r)*(1.-smoothstep(hi-aa,hi+aa,r));
@@ -1080,32 +1080,37 @@ const gasFS=`
   // The camera controls only the origin and direction of a ray.
   vec3 eye=cameraPosition;
   eye.xz-=wind*time;
-  float dy=max(.0002,abs(d.y));
-  float enter=max(0.,(eye.y-1.84)/dy);
-  float end=min(32.,(d.y<0.?eye.y+1.72:1.84-eye.y)/dy);
+  // Intersect the cloud slab, including nearly horizontal views from inside.
+  float dy=(d.y<0.?-1.:1.)*max(abs(d.y),.00001);
+  vec2 bounds=(vec2(-1.72,1.84)-eye.y)/dy;
+  float enter=max(0.,min(bounds.x,bounds.y));
+  float end=min(32.,max(bounds.x,bounds.y));
+  float pixel=max(length(dFdx(d)),length(dFdy(d)));
   vec3 acc=vec3(0.);
-  float T=1.;
+  float T=1.,front=0.;
   if(enter<end && d.y<.22){
-   // Keep a continuous integration interval across neighbouring rays.
-   // Band-limit the noise at the actual sample spacing to avoid moving stripes.
    float t=enter;
-   for(int i=0;i<88;i++){
-    if(t>=end||T<.009)break;
-    float stride=.053+.043*t;
+   for(int i=0;i<104;i++){
+    if(t>=end||T<.006)break;
+    float stride=.059+.014*t+.0016*t*t;
     float size=min(stride,end-t);
     float dist=t+size*.5;
     t+=size;
-    float lod=clamp(log2(stride*5.7),0.,3.2);
     vec3 p=eye+dist*d;
-    float a=vapor(p,lod);
-    if(a<-.15)continue;
     vec3 u=fieldCoord(p);
-    float fiber=n3(u*6.34+vec3(.36,.73,.12)+a*.081,lod+.46)-.5;
-    float wisp=n3(u*17.4+vec3(.11,.09,.46)+fiber*.42,lod+.7)-.5;
-    float rho=smoothstep(-.05,.78,a+fiber*.69+wisp*.25)*(1.-smoothstep(1.29,1.84,p.y));
-    float light1=max(0.,vapor(p+L*.28,lod+.17));
-    float light2=max(0.,vapor(p+L*.81,lod+.65));
-    float light3=max(0.,vapor(p+L*1.88,lod+1.19));
+    // A vortex stretches the texture differently from a straight wind band.
+    // Measure one full step even where the slab clips the last interval.
+    float span=length(fieldCoord(p+d*stride)-u)*128.;
+    float lod=clamp(log2(max(span*.9,pixel*dist*11.)),-1.4,3.55);
+    float a=vapor(u,p.y,lod);
+    if(a<-.565)continue;
+    float fiber=n3(u*6.34+vec3(.36,.73,.12)+a*.036,lod+2.61)-.5;
+    float wisp=n3(u*17.4+vec3(.11,.09,.46)+fiber*.12,lod+3.85)-.5;
+    float rho=smoothstep(-.05,.78,a+fiber*.74+wisp*.27)*(1.-smoothstep(1.29,1.84,p.y));
+    if(rho<=0.)continue;
+    float light1=max(0.,vapor(fieldCoord(p+L*.28),p.y+L.y*.28,lod+.17));
+    float light2=max(0.,vapor(fieldCoord(p+L*.81),p.y+L.y*.81,lod+.65));
+    float light3=max(0.,vapor(fieldCoord(p+L*1.88),p.y+L.y*1.88,lod+1.19));
     float sun=exp(-2.3*light1-1.42*light2-.69*light3);
     float ambient=smoothstep(-1.25,1.1,p.y);
     vec3 warm=lit;
@@ -1126,11 +1131,25 @@ const gasFS=`
       col+=vec3(.63,.81,1.)*charge*glow*(.86+fiber);
      }
     #endif
-    float alpha=1.-exp(-rho*size*3.34);
+    float alpha=1.-exp(-rho*size*3.65);
+    // Depth of the illuminated cloud front, weighted toward the first scatter.
+    front+=dist*T*T*alpha*(2.-alpha);
     acc+=T*alpha*col;T*=1.-alpha;
    }
   }
   vec3 base=mix(haze*(1.-.55*squall),sky,smoothstep(-.11,.085,d.y));
+  // Resolve wispy surface texture in the drifting cloud frame, once per ray.
+  // A continuous depth prevents the detail from snapping between march slices.
+  vec3 hit=eye+d*(front/max(1.-T*T,.0001));
+  vec3 q=hit*vec3(.26,.31,.28);
+  float slope=max(length(dFdx(q)),length(dFdy(q)));
+  float roughness=clamp(log2(max(.001,116.*slope)),0.,5.);
+  float curl=n3(q*.47,roughness-.5)-.5;
+  float ridge=n3(q+curl*.114,roughness+.41)-.5;
+  float mist=n3(q*2.55+ridge*.104,roughness+1.44)-.5;
+  float visibility=smoothstep(.08,.84,1.-T)*(1.-smoothstep(7.,23.,length(hit-eye)));
+  visibility*=1.-smoothstep(.9,3.8,roughness);
+  acc*=1.+visibility*(.4*ridge+.22*mist+.22*curl);
   vec3 c=acc+T*base;
   c=mix(c,sky,smoothstep(.012,.205,d.y));
   c+=.12*lit*exp(-abs(d.y)*22.)*(.34+.66*mu);
@@ -1241,7 +1260,7 @@ function resetLand(){
  ][i]
  const rgb=c=>new V((c>>16)/255,((c>>8)&255)/255,(c&255)/255)
  const U={soil:{value:rgb(soil)},fog:{value:rgb(fog)},zenith:{value:rgb(zenith)},haze:{value:depth},solar:{value:solar},
-  squall:{value:Number(weatherOn(b))},airAge:{value:0},charge:{value:0},discharge:{value:new V()},
+  squall:{value:Number(weatherActive)},airAge:{value:0},charge:{value:0},discharge:{value:new V()},
   time:{value:elapsed},field:{value:randomField()},weather:{value:acquire('clouds')},lightDir:{value:new V(.54,.3,-1).normalize()},
   imageP:{value:i===3||panorama?acquire(b.id+'P'):null},spaceMap:{value:acquire('space')},earthMap:{value:acquire(i===10?'moon':'earth')}}
  const vol=b===sun||giant(b)
@@ -1349,7 +1368,7 @@ $('help').onclick=()=>popup(`<div class="eyebrow">Нарны аймаг 3D</div>
 <h3>Сансарт</h3><p>Зүүн дээд талын лого дээр дарж тойрог замуудыг бүхэлд нь харна. Цааш холдсоор Сүүн замд хүрнэ. Баруун дээд талын мушгиа тэмдэг, эсвэл давхаргын цэсээр хүссэн бүсдээ шууд очно. Баруун товчоор чирч, эсвэл WASD, Q, E товчоор ниснэ. Shift дарвал хурдасна. Огноог дарж одоогийн цагт шилжинэ. Зай авах товчоор хугацааг зогсоож, үргэлжлүүлнэ.</p>
 <p>Холдох үед гариг нэг пиксел болтол жижгэрнэ. Нарийн сум тухайн гаригийг заана. Нэр дээр нь дарж ойртоорой. Хулганы дугуйгаар үргэлжлүүлэн ойртоход шууд гадарга эсвэл үүлэн давхаргад очно.</p>
 <h3>Гадарга дээр</h3><p>Чирж эргэн тойрноо харна. 3D орчинд WASD эсвэл сумтай товчоор хөдөлнө. Дэлхий дээр Швейцарын Изола нуурын 360° зураг нээгдэнэ. Ангараг дээр бодит зураг болон 3D орчны хооронд шилжиж болно. Esc товчоор сансарт буцна.</p>
-<h3>Цаг агаар</h3><p>Гаргийн нэрийн доорх унтраалгаар шуургыг асааж, унтраана. Ангараг дээр тоос босож, Бархасбадь, Санчирын үүлэн дотор аянга цахилна. Тэнгэрийн ван, Далайн ван дээр салхи ширүүснэ. Эдгээр үзэгдлийн хурд, харагдах байдлыг загварчилсан.</p>
+<h3>Цаг агаар</h3><p>Гаргийн нэрийн доорх товчоор шуургыг түр унтрааж болно. 3D орчинд дахин ороход шуурга автоматаар асна. Ангараг дээр тоос босож, Бархасбадь, Санчирын үүлэн дотор аянга цахилна. Тэнгэрийн ван, Далайн ван дээр салхи ширүүснэ. Эдгээр үзэгдлийн хурд, харагдах байдлыг загварчилсан.</p>
 <small>NASA Science · <a href="https://science.nasa.gov/solar-system/planets/mars/10-things-dust-in-the-wind-on-mars-and-well-beyond/" target="_blank" rel="noopener">Ангарагийн тоос</a> · <a href="https://science.nasa.gov/photojournal/nasas-juno-mission-captures-lightning-on-jupiter/" target="_blank" rel="noopener">Бархасбадийн аянга</a> · <a href="https://science.nasa.gov/resource/lightning-flashing-on-saturn/" target="_blank" rel="noopener">Санчирын аянга</a> · <a href="https://science.nasa.gov/solar-system/10-things-tour-of-storms-across-the-solar-system/" target="_blank" rel="noopener">Гаргуудын шуурга</a></small>
 <h3>Сүүн зам ба сансрын гүн</h3><p>Сүүн замын төвд Sagittarius A* дээр дарвал хар нүхний загвар нээгдэнэ. Эргүүлж үзээд EHT дурангийн зурагтай харьцуулаарай. Цааш холдоход хөрш галактикууд, сансрын тор, ажиглагдах орчлон харагдана. «Орчлон» товч хамгийн алсын түвшинд шууд хүргэнэ.</p>
 <h3>Дүрслэл ба эх сурвалж</h3><p>Гаригийн хэмжээ, хоорондын зай нэг ижил масштабтай. Байрлалыг тойрог замын элементээр ойролцоолов. Эргэлтийн эхний өнцөг, гэрэлтүүлэг болон гадаргын 3D орчныг үзүүлэнгийн зориулалтаар тохируулсан. Үүлнүүд бодит цагийн цаг агаарыг харуулахгүй.</p>
@@ -1899,6 +1918,8 @@ WASD эсвэл сумтай товчоор хөдлөх|Move with WASD or arrow
 Тоосон шуурга|Dust storm
 Аянгатай шуурга|Lightning storm
 Хүчтэй салхи|High winds
+Асаалттай|On
+Унтраалттай|Off
 Тайван үе рүү буцах|Return to calm weather
 Төвийн хар нүх рүү очих|Visit the central black hole
 Сансрын торыг харах|Show the cosmic web
@@ -1951,7 +1972,7 @@ const paragraphs=[
  ['Зүүн дээд талын','The logo shows the orbits. Zoom out to reach the Milky Way. Use the spiral button or the layers menu to jump between scales. Right-drag to pan or use WASD, Q and E to fly. Hold Shift to go faster. Select the date for the current time. Press Space to pause or resume.'],
  ['Холдох үед гариг','When a planet shrinks to one pixel, a thin arrow points to it. Select its name to fly there. Keep scrolling in to descend directly to the surface or cloud tops.'],
  ['Чирж эргэн тойрноо харна.','Drag to look around. Move with WASD or the arrow keys in 3D scenes. Earth opens a 360° panorama of Lago d’Isola, Switzerland. Mars offers a photograph and a 3D landscape. Press Esc to return to space.'],
- ['Гаргийн нэрийн','Use the switch below the name to toggle weather. Mars has blowing dust, Jupiter and Saturn have lightning inside their clouds, and Uranus and Neptune have strong winds. The effects and speeds are illustrative.'],
+ ['Гаргийн нэрийн','Weather starts on each visit to the 3D view. Use the switch below the name to turn it off for that visit. Mars has blowing dust, Jupiter and Saturn have lightning inside their clouds, and Uranus and Neptune have strong winds. The effects and speeds are illustrative.'],
  ['Сүүн замын төвд','Select Sagittarius A* in the Milky Way to explore the black hole. Rotate the model or view the EHT image. Zoom farther out for nearby galaxies, the cosmic web and the observable universe. The Universe button takes you to the widest view.'],
  ['Гаригийн хэмжээ','Planets and orbital distances use the same scale. Positions use approximate orbital elements. The initial rotation angles, lighting and 3D terrain are illustrative. Clouds show simulated weather.'],
  ['. Хэмжээ, шахалт','. Size, compression, color and lighting have been adjusted. Missing areas on Pluto are simulated.'],
@@ -2206,7 +2227,9 @@ function visit(b,photo=false,fromWheel=false){
  need.forEach(acquire)
  const enter=()=>{
   if(id!==changeId)return
-  surface=b;panorama=photo;resetLand();groundUI();setSel(b)
+  surface=b;panorama=photo
+  weatherActive=!photo&&!!weatherKinds[b.id]
+  resetLand();groundUI();setSel(b)
   if(fromWheel){
    carryUntil=performance.now()+450
    if(dive){site.swoop=1;site.startFov=landCam.fov}
