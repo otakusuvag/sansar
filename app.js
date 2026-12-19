@@ -1004,46 +1004,68 @@ const gasFS=`
  uniform sampler3D storm;
  uniform vec3 lightDir;
  float n3(vec3 p,float lod){return textureLod(storm,p,lod).r;}
+ // Each profile maps a world point to a noise coordinate and a structural
+ // feature (radius, belt or jet). Shadow rays use the same mapping as the eye.
  #if BODY==6
- const vec2 wind=vec2(.125,-.023);
- const vec3 haze=vec3(1.,.786,.622), top=vec3(.102,.069,.104),dark=vec3(.225,.115,.098),lit=vec3(1.,.878,.715);
- #elif BODY==7
- const vec2 wind=vec2(.176,.018);
- const vec3 haze=vec3(1.,.832,.609), top=vec3(.087,.108,.168),dark=vec3(.257,.195,.142),lit=vec3(1.,.912,.751);
- #elif BODY==8
- const vec2 wind=vec2(-.212,.032);
- const vec3 haze=vec3(.694,.895,.905),top=vec3(.012,.133,.214),dark=vec3(.05,.259,.32),lit=vec3(.8,.98,.982);
- #else
- const vec2 wind=vec2(.274,-.04);
- const vec3 haze=vec3(.504,.731,.969),top=vec3(.006,.021,.088),dark=vec3(.02,.057,.235),lit=vec3(.71,.843,1.);
- #endif
- vec3 fieldCoord(vec3 p){
-  #if BODY==6
-   vec2 w=p.xz-vec2(1.3,-6.7);
-   float phi=3.58*exp(-length(w)*.245);
-   p.xz=mat2(cos(phi),sin(phi),-sin(phi),cos(phi))*w;
-   p.x+=sin(p.z*1.8)*.38;
-   p.z*=1.14;
-  #elif BODY==8
-   p.x*=.57;p.z=p.z*1.28+.54*sin(p.x*1.04+.4*sin(p.z));
-  #elif BODY==9
-   p.x*=.62;p.z*=1.23;
-   p.z+=.49*(n3(vec3(.15,p.z*.035,p.x*.073),.5)-.5);
-  #endif
-  return p*vec3(.046,.058,.055)+vec3(.11,.71,.4);
+ const vec2 wind=vec2(0.);
+ const vec3 haze=vec3(.906,.605,.403), top=vec3(.16,.076,.078),lit=vec3(1.,.884,.694);
+ vec4 fieldCoord(vec3 p){
+  // Offset oval vortex. The red core and its collar turn in place.
+  vec2 x=(p.xz-vec2(.48,-6.55))/vec2(4.32,3.16);
+  float r=length(x);
+  float phi=5.8*exp(-1.12*r)-.012*time;
+  vec2 w=mat2(cos(phi),sin(phi),-sin(phi),cos(phi))*x;
+  vec2 belt=vec2(p.x,p.z+.34*sin(.78*p.x+.17*p.z));
+  vec2 f=mix(w*vec2(3.1,4.8),belt+vec2(0.,6.55),smoothstep(1.5,3.8,r));
+  float collar=r+.13*w.y+.039*sin(7.*w.x+3.*w.y);
+  return vec4(vec3(f.x*.043,p.y*.085,f.y*.076)+vec3(.17,.52,.69),collar);
  }
- // Each octave has a different footprint along the view ray. Filtering them
- // independently keeps sub-step detail from aliasing into moving stripes.
- float vapor(vec3 u,float height,float lod){
-  float coarse=n3(u,lod);
-  float fine=n3(u*3.29+vec3(.12+time*.002,.14+time*.0012,.23)+coarse*.077,lod+1.74);
-  float air=(coarse*.65+fine*.35-.49)*4.65;
-  #if BODY==8
-   air*=.68;
-  #elif BODY==9
-   air+=.38*(fine-.5);
+ #elif BODY==7
+ const vec2 wind=vec2(.169,.003);
+ const vec3 haze=vec3(1.,.765,.459), top=vec3(.065,.063,.106),lit=vec3(1.,.918,.723);
+ vec4 fieldCoord(vec3 p){
+  // Broad parallel bands with a slight meander along the jets.
+  float z=p.z-.16*p.x+.34*sin(.64*p.x+.28*p.z)+.17*sin(.83*p.z);
+  float belt=.67*sin(z*1.36)+.33*sin(z*2.13+.49);
+  return vec4(vec3(.019*p.x,.082*p.y,.068*z)+vec3(.67,.22,.49),belt);
+ }
+ #elif BODY==8
+ const vec2 wind=vec2(-.205,.016);
+ const vec3 haze=vec3(.608,.896,.869),top=vec3(.018,.19,.248),lit=vec3(.827,1.,.978);
+ vec4 fieldCoord(vec3 p){
+  // Long, nearly level streaks seen through a deep layer of diffuse haze.
+  float z=p.z+.31*p.x+.37*sin(.46*p.x+.16*p.z);
+  return vec4(vec3(p.x*.012,p.y*.06,z*.092)+vec3(.27,.73,.143),sin(z*.92+.37*sin(z)));
+ }
+ #else
+ const vec2 wind=vec2(.236,-.018);
+ const vec3 haze=vec3(.214,.443,.78),top=vec3(.004,.012,.063),lit=vec3(.847,.938,1.);
+ vec4 fieldCoord(vec3 p){
+  // A deep deck punctuated by fast, oblique, ice-bright cloud tops.
+  float z=p.z+.42*p.x+.88*sin(.46*p.x+.43*p.z)+.33*sin(.88*p.z);
+  float jet=sin(z*1.12+.62*sin(p.x*.52))+.44*cos(z*1.87+.25*p.x);
+  return vec4(vec3(.035*p.x,.078*p.y,.071*z)+vec3(.63,.36,.79),jet);
+ }
+ #endif
+ float vapor(vec4 field,float height,float lod,float resolved){
+  vec3 u=field.xyz;
+  float coarse=n3(u,lod)-.5;
+  float fine=n3(u*3.29+vec3(.12+time*.002,.14+time*.0012,.23)+coarse*.077,lod+1.74)-.5;
+  #if BODY==6
+   float r=field.w+.18*coarse+.082*fine;
+   float rim=1.-smoothstep(.045,.34,abs(r-.98));
+   float air=.55*rim+resolved*.112*sin(13.*r+3.*fine)+coarse*2.45+fine*1.53;
+   air*=1.-.37*(1.-smoothstep(.3,.8,r));
+  #elif BODY==7
+   float air=.34*field.w*resolved+coarse*2.45+fine*1.55;
+  #elif BODY==8
+   float plume=smoothstep(.025,.213,coarse+.53*fine);
+   float air=-.35+.107*field.w*resolved+coarse*.97+fine*.53+.30*plume;
+  #else
+   float crest=smoothstep(.24,1.19,field.w+1.32*coarse);
+   float air=-.46+1.03*mix(.19,crest,resolved)+coarse*2.42+fine*1.28;
   #endif
-  return air*(1.+.48*squall)-height+.17*squall;
+  return air*(1.+.28*squall)-height+.14*squall;
  }
  float lane(float r,float lo,float hi,float aa){
   return smoothstep(lo-aa,lo+aa,r)*(1.-smoothstep(hi-aa,hi+aa,r));
@@ -1067,15 +1089,40 @@ const gasFS=`
   vec3 d=normalize(vD),L=lightDir;
   float ray=length(d-L),mu=max(dot(d,L),0.);
   float up=max(d.y,0.);
-  vec3 sky=mix(haze,top,1.-exp(-3.15*up));
-  float veil=n3(d*vec3(.24,.89,.32)+vec3(-wind.x*time*.014,.45,.76),.4);
-  float streak=n3(d*vec3(.62,2.2,.83)+veil*.113,.65);
-  sky+=lit*(.07*veil+.09*streak)*smoothstep(.02,.23,up);
-  #if BODY==7
+  // The upper clouds have their own velocities, independent of the view.
+  vec3 sky=mix(haze,top,1.-exp(-3.9*up));
+  vec3 upper=d*vec3(.28,.83,.32)+vec3(-wind.x*time*.015,.45,.76);
+  float veil=n3(upper,.4)-.5;
+  float streak=n3(upper*vec3(2.9,3.7,2.2)+veil*.113,.65)-.5;
+  float disc=1.-smoothstep(.005,.009,ray);
+  #if BODY==6
+   sky*=1.+(.67*veil+.49*streak)*smoothstep(.01,.22,up);
+   sky*=mix(vec3(1.),vec3(.73,.66,.65),squall);
+   sky+=lit*(.32*pow(mu,12.)+.69*exp(-ray*17.)+disc);
+  #elif BODY==7
+   sky+=lit*(.25*veil+.14*streak)*smoothstep(.02,.3,up);
+   sky*=mix(vec3(1.),vec3(.79,.7,.63),squall);
    sky=ringsInSky(d,sky);
+   sky+=vec3(1.,.682,.349)*(.34*pow(mu,12.)+.43*exp(-ray*9.))+lit*(.85*exp(-ray*49.)+disc);
+  #elif BODY==8
+   sky=mix(haze,top,1.-exp(-4.08*up));
+   float frost=n3(d*vec3(.18,2.3,.4)+vec3(.013*time,veil*.15,.12),.81);
+   // An inclined sheet of thin overhead haze at a fixed height.
+   vec2 h=cameraPosition.xz+d.xz*((7.-cameraPosition.y)/max(up,.04));
+   h.x+=.48*time;
+   vec3 hv=vec3(h.x*.003,.41,(h.y+.35*h.x+.82*sin(h.x*.17))*.031);
+   float hlod=clamp(log2(max(.001,128.*max(length(dFdx(hv)),length(dFdy(hv))))),0.,4.);
+   float plumes=n3(hv,hlod);
+   float wisps=n3(hv*3.1+plumes*.108,hlod+1.6);
+   sky=mix(sky,lit,.56*smoothstep(.46,.73,plumes*.61+wisps*.39)*smoothstep(.08,.24,up));
+   sky+=lit*(.18*streak+.31*(frost-.48))*smoothstep(.02,.26,up);
+   sky+=lit*(.23*pow(mu,5.)+.32*exp(-ray*17.)+.68*disc);
+  #else
+   sky=mix(haze,top,1.-exp(-6.8*up));
+   float trail=n3(d*vec3(.28,2.6,.63)+vec3(-time*.022,veil*.19,.82),.64);
+   sky+=lit*(.22*smoothstep(.45,.8,trail+.21*streak)*smoothstep(.03,.24,up));
+   sky+=lit*(.1*pow(mu,12.)+.34*exp(-ray*19.)+disc);
   #endif
-  sky+=vec3(1.,.911,.768)*(.164*pow(mu,8.)+.34*exp(-ray*13.)+.52*exp(-ray*70.)+1.-smoothstep(.006,.009,ray));
-  sky*=mix(vec3(1.),vec3(.37,.41,.54)+.16*streak,squall);
   // Advect the entire volume, including the shadow samples, in world space.
   // The camera controls only the origin and direction of a ray.
   vec3 eye=cameraPosition;
@@ -1084,45 +1131,69 @@ const gasFS=`
   float dy=(d.y<0.?-1.:1.)*max(abs(d.y),.00001);
   vec2 bounds=(vec2(-1.72,1.84)-eye.y)/dy;
   float enter=max(0.,min(bounds.x,bounds.y));
-  float end=min(32.,max(bounds.x,bounds.y));
+  float end=min(28.,max(bounds.x,bounds.y));
   float pixel=max(length(dFdx(d)),length(dFdy(d)));
   vec3 acc=vec3(0.);
   float T=1.,front=0.;
   if(enter<end && d.y<.22){
    float t=enter;
-   for(int i=0;i<104;i++){
+   for(int i=0;i<153;i++){
     if(t>=end||T<.006)break;
-    float stride=.059+.014*t+.0016*t*t;
+    float farStep=max(0.,t-12.);
+    float stride=.077+.0035*t+.00030*t*t+.005*farStep*farStep;
+    // Fade narrow features before they become smaller than a ray step.
+    float resolved=1.-smoothstep(.125,.264,stride);
     float size=min(stride,end-t);
     float dist=t+size*.5;
     t+=size;
     vec3 p=eye+dist*d;
-    vec3 u=fieldCoord(p);
+    vec4 feat=fieldCoord(p);
+    vec3 u=feat.xyz;
     // A vortex stretches the texture differently from a straight wind band.
     // Measure one full step even where the slab clips the last interval.
-    float span=length(fieldCoord(p+d*stride)-u)*128.;
-    float lod=clamp(log2(max(span*.9,pixel*dist*11.)),-1.4,3.55);
-    float a=vapor(u,p.y,lod);
+    float span=length(fieldCoord(p+d*stride).xyz-u)*128.;
+    float lod=clamp(log2(max(span*.94,pixel*dist*11.))+.54*(1.-resolved),-1.4,3.55);
+    float a=vapor(feat,p.y,lod,resolved);
     if(a<-.565)continue;
     float fiber=n3(u*6.34+vec3(.36,.73,.12)+a*.036,lod+2.61)-.5;
     float wisp=n3(u*17.4+vec3(.11,.09,.46)+fiber*.12,lod+3.85)-.5;
     float rho=smoothstep(-.05,.78,a+fiber*.74+wisp*.27)*(1.-smoothstep(1.29,1.84,p.y));
     if(rho<=0.)continue;
-    float light1=max(0.,vapor(fieldCoord(p+L*.28),p.y+L.y*.28,lod+.17));
-    float light2=max(0.,vapor(fieldCoord(p+L*.81),p.y+L.y*.81,lod+.65));
-    float light3=max(0.,vapor(fieldCoord(p+L*1.88),p.y+L.y*1.88,lod+1.19));
+    float light1=max(0.,vapor(fieldCoord(p+L*.28),p.y+L.y*.28,lod+.17,resolved));
+    float light2=max(0.,vapor(fieldCoord(p+L*.81),p.y+L.y*.81,lod+.65,resolved));
+    float light3=max(0.,vapor(fieldCoord(p+L*1.88),p.y+L.y*1.88,lod+1.19,resolved));
     float sun=exp(-2.3*light1-1.42*light2-.69*light3);
     float ambient=smoothstep(-1.25,1.1,p.y);
-    vec3 warm=lit;
     #if BODY==6
-     warm=mix(vec3(.88,.436,.217),lit,smoothstep(-.23,.62,p.y+.53*sin(p.z*1.4)));
-    #elif BODY==9
-     warm=mix(vec3(.22,.44,.916),lit,smoothstep(-.24,.68,p.y));
+     float r=feat.w+fiber*.048+.09*(n3(u,lod)-.5);
+     float swirl=.5+.5*resolved*sin(17.*r+2.9*fiber+1.9*u.z);
+     vec3 oxide=mix(vec3(.599,.16,.088),vec3(.965,.494,.26),.49*swirl+.43*ambient);
+     float band=resolved*sin(.78*p.z+.29*sin(p.x*.76)+.58*fiber);
+     vec3 outer=mix(vec3(.727,.338,.147),lit,smoothstep(-.68,.51,band+.74*p.y));
+     vec3 tint=mix(oxide,outer,smoothstep(.79,1.18,r));
+     tint=mix(tint,lit,.77*(1.-smoothstep(.056,.205,abs(r-1.02))));
+     vec3 col=tint*(.27+.24*ambient+.59*sun)+vec3(.067,.026,.019);
+     col*=mix(vec3(1.),vec3(.93,.83,.79),squall);
+     col=mix(col,haze,1.-exp(-dist*.019));
+    #elif BODY==7
+     vec3 gold=mix(vec3(.66,.347,.132),lit,smoothstep(-.61,.99,feat.w*.49*resolved+p.y));
+     vec3 col=gold*(.38+.16*ambient+.54*sun+.17*pow(mu,5.))+.069*vec3(.78,.52,.48);
+     col*=mix(vec3(1.),vec3(.79,.72,.66),squall);
+     col=mix(col,haze,1.-exp(-dist*.052));
+    #elif BODY==8
+     vec3 col=mix(vec3(.061,.375,.435),lit,smoothstep(-.88,.45,p.y+.16*feat.w*resolved));
+     col*=.68+.15*sun+.13*ambient;
+     col=mix(col,haze,1.-exp(-dist*.085));
+    #else
+     float crest=smoothstep(.08,.91,p.y+.19*feat.w*resolved+.31*fiber);
+     vec3 col=mix(vec3(.028,.102,.304),vec3(.128,.374,.805),ambient);
+     col=mix(col,lit,crest);
+     col*=.29+.23*ambient+.55*sun;
+     col*=mix(1.,.74+.21*crest,squall);
+     col=mix(col,haze,1.-exp(-dist*.029));
     #endif
-    vec3 col=dark*(.58+.4*ambient)+warm*(.235*ambient+sun*(.63+.21*mu*mu));
-    col*=1.+.74*fiber+.44*wisp;
-    col=mix(col,haze,1.-exp(-dist*.047));
-    col*=mix(vec3(1.),vec3(.32,.37,.49)+.084*ambient,squall);
+    col*=1.+.68*fiber+.37*wisp;
+    col=mix(col,haze*(1.-.13*squall),smoothstep(10.,24.,dist));
     #if BODY==6 || BODY==7
      if(charge>.001){
       vec3 rel=cameraPosition+dist*d-discharge;
@@ -1137,22 +1208,34 @@ const gasFS=`
     acc+=T*alpha*col;T*=1.-alpha;
    }
   }
-  vec3 base=mix(haze*(1.-.55*squall),sky,smoothstep(-.11,.085,d.y));
+  vec3 base=mix(haze*(1.-.13*squall),sky,smoothstep(-.11,.085,d.y));
   // Resolve wispy surface texture in the drifting cloud frame, once per ray.
   // A continuous depth prevents the detail from snapping between march slices.
   vec3 hit=eye+d*(front/max(1.-T*T,.0001));
-  vec3 q=hit*vec3(.26,.31,.28);
+  #if BODY==6
+   vec3 q=hit*vec3(.284,.32,.305);
+  #elif BODY==8
+   vec3 q=vec3(hit.x*.1,hit.y*.2,(hit.z+.31*hit.x)*.36);
+  #else
+   vec3 q=hit*vec3(.26,.31,.28);
+  #endif
   float slope=max(length(dFdx(q)),length(dFdy(q)));
   float roughness=clamp(log2(max(.001,116.*slope)),0.,5.);
   float curl=n3(q*.47,roughness-.5)-.5;
   float ridge=n3(q+curl*.114,roughness+.41)-.5;
   float mist=n3(q*2.55+ridge*.104,roughness+1.44)-.5;
-  float visibility=smoothstep(.08,.84,1.-T)*(1.-smoothstep(7.,23.,length(hit-eye)));
+  float visibility=smoothstep(.08,.84,1.-T)*(1.-smoothstep(8.,19.,length(hit-eye)));
   visibility*=1.-smoothstep(.9,3.8,roughness);
-  acc*=1.+visibility*(.4*ridge+.22*mist+.22*curl);
+  #if BODY==6
+   acc*=1.+visibility*(.43*ridge+.21*mist+.19*curl);
+  #elif BODY==8
+   acc*=1.+visibility*(.32*ridge+.16*mist+.18*curl);
+  #else
+   acc*=1.+visibility*(.4*ridge+.22*mist+.22*curl);
+  #endif
   vec3 c=acc+T*base;
   c=mix(c,sky,smoothstep(.012,.205,d.y));
-  c+=.12*lit*exp(-abs(d.y)*22.)*(.34+.66*mu);
+  c+=.086*lit*exp(-abs(d.y)*22.)*(.34+.66*mu);
   gl_FragColor=vec4(c,1.);
  }`
 
@@ -1249,10 +1332,17 @@ function solarArcs(){
   }`
  }));m.renderOrder=5;groundScene.add(m)
 }
+// Starting views are independent of the free-flight controls.
+const cloudViews={
+ jupiter:{sun:[-.43,.38],pitch:-.501,height:3.99},
+ saturn:{sun:[-.41,.085],pitch:.069,height:1.98},
+ uranus:{sun:[.47,.255],pitch:-.103,height:1.49},
+ neptune:{sun:[.33,.105],pitch:-.23,height:2.78}
+}
 function resetLand(){
  freeLand()
- const b=surface,i=b.T||0
- groundYaw=0;groundPitch=panorama?(i===5?-.22:-.05):i===7?.045:giant(b)?-.22:i===0?-.025:i===5||i===10?.09:-.085
+ const b=surface,i=b.T||0,view=cloudViews[b.id]
+ groundYaw=0;groundPitch=panorama?(i===5?-.22:-.05):view?view.pitch:i===0?-.025:i===5||i===10?.09:-.085
  landCam.fov=panorama&&i===5?38:mobile()?72:60;landCam.updateProjectionMatrix()
  const [soil,fog,zenith,depth,solar]=[
  [0,0,0,0,0],[0xb4a79b,0x241f1e,0x010001,.00025,.014],[0xb06125,0xffb436,0x773001,.006,.006],[0xdfdfdc,0xdee6ea,0x154075,.002,.005],[0xbdbbb7,0x101422,0x000005,.00027,.005],
@@ -1266,10 +1356,9 @@ function resetLand(){
  const vol=b===sun||giant(b)
  if(i===5&&!panorama)U.dustField={value:stormField()}
  if(b===sun)U.albedo={value:acquire('sun')}
- if(giant(b)){
+ if(view){
   U.storm={value:stormField()}
-  U.lightDir.value.set(.57,.158,-1).normalize()
-  groundPitch=i===7?.044:i===6?-.26:-.177
+  U.lightDir.value.set(...view.sun,-1).normalize()
  }
  const sky=new THREE.Mesh(new THREE.SphereGeometry(4100,72,36),new THREE.ShaderMaterial({
  uniforms:U,vertexShader:domeVS,fragmentShader:giant(b)?gasFS:vol?volumeFS:skyFS,depthTest:false,depthWrite:false,side:THREE.BackSide,defines:{BODY:i,PHOTO:panorama?1:0}}))
@@ -1278,7 +1367,7 @@ function resetLand(){
  if(!vol&&!panorama)stoneSite(b,U)
  if(i===5&&!panorama){landCam.layers.enable(1);movingSand(U)}
  if(b===sun)solarArcs()
- landCam.position.set(0,vol?1.83:1.72+site.height(0,0),0)
+ landCam.position.set(0,view?view.height:vol?1.83:1.72+site.height(0,0),0)
 }
 function renderLand(dt){
  const {b,sky,height,U}=site,p=landCam.position
@@ -1319,10 +1408,10 @@ const notes={
  earth:['Чулуурхаг гариг','Дэлхийн гадаргын 71 орчим хувийг далай эзэлдэг. Сансраас харахад манай гариг цэнхэр өнгөтэй байдгийн учир энэ.','Дэлхий бол амьдрал оршдогийг баттай мэдэх цорын ганц гариг. Гадарга дээр нь ус шингэн, хатуу, хийн төлөвт оршиж, далай, эх газар, агаар мандлын хооронд тасралтгүй эргэлдэнэ.','Агаарын ойролцоогоор 78 хувийг азот, 21 хувийг хүчилтөрөгч бүрдүүлдэг. Тэнхлэг нь хазайсан тул Дэлхий Нарыг тойрох явцад хоёр хагас бөмбөрцөгт улирал ээлжилнэ.','Альпийн нуруу · Мөст нуур'],
  moon:['Дэлхийн дагуул','Сар тэнхлэгээ нэг эргэх хугацаандаа Дэлхийг нэг тойрдог. Тиймээс бид Сарны үргэлж нэг талыг нь хардаг.','Сарны бараан толбууд бол эрт цагт хайлмаг чулуугаар дүүрч царцсан өргөн уудам талууд юм. Цайвар өндөрлөг газруудад олон тооны солирын тогоо бий.','Бараг агааргүй тул тэнгэр нь өдөр ч хар харагдана. Туйлуудын байнгын сүүдэртэй зарим тогоонд усны мөс илэрсэн.','Сарны өндөрлөг · Дэлхий харагдах тал'],
  mars:['Чулуурхаг гариг','Ангарагийн хөрс, чулуулаг дахь төмөр исэлдэж улаан туяа үүсгэдэг. Салхинд боссон нарийн тоос тэнгэрийг ч улаавтар болгоно.','Өдгөө хүйтэн, хуурай энэ гариг дээр эрт цагт гол мөрөн урсаж, нуурууд тогтож байсныг хатсан голдирол, тунамал чулуулгаас мэдэж болно.','Жезеро тогоонд нэгэн цагт нуур байжээ. NASA-гийн Perseverance явагч 2021 онд энд газардсан. Гадаргын горимд түүний авсан бодит панорамыг эргүүлж үзээрэй.','Улаан хадны бэл'],
- jupiter:['Хийн аварга','Нарны аймгийн хамгийн том гаригийн өнгө өнгийн зурвас бол эсрэг чигт урсах үүлэн бүсүүд юм.','Бархасбадийн Их улаан толбо бол Дэлхийгээс ч өргөн асар том шуурга. Хэдэн зуун жил үргэлжилж буй энэ шуурга үүлний оройгоос доош хэдэн зуун километр гүнд хүрдэг.','Устөрөгч, гелий зонхилсон агаар мандал нь гүн рүүгээ нягтарна. Бууж зогсох хатуу гадаргагүй тул үүлэн дээгүүр нисэж ажиглана.','Хуйларсан үүлэн бүс'],
- saturn:['Хийн аварга','Санчирын цагаргийг мөс, чулуулгийн олон тэрбум хэлтэрхий бүрдүүлдэг. Зарим нь тоос шиг жижиг, зарим нь байшин шиг том.','Алсаас нэгдмэл харагдах цагариг үнэндээ олон бүс, завсартай. Дотор талын мөсөн хэсгүүд гаднах хэсгүүдээсээ хурдан тойрдог.','Санчирын агаар мандалд устөрөгч, гелий зонхилно. Буух хатуу гадаргагүй учир эндээс цагаргийг үүлний дээгүүрээс харна.','Цагаргийн доорх үүлс'],
- uranus:['Мөсөн аварга','Тэнгэрийн вангийн тэнхлэг бараг 98° хазайсан. Тиймээс Нарыг тойрохдоо хажуугаараа өнхөрч буй мэт харагдана.','Тэнхлэгийн хазайлтаас болж нэг туйл нь олон жилийн турш нарны гэрэлд байх үед нөгөө туйлд нь урт шөнө үргэлжилдэг.','Агаар мандлын метан улаан гэрлийг шингээдэг тул гариг цэнхэр ногоон туяатай. Мөсөн аварга гэх нэр нь дотоод найрлагыг нь илтгэнэ. Буух хатуу гадарга байхгүй.','Цэнхэр ногоон манан'],
- neptune:['Мөсөн аварга','Далайн ван дээр Нарны аймгийн хамгийн ширүүн салхи үлээнэ. Салхины хурд цагт 2 000 километрээс давж чадна.','Нарнаас хамгийн алс оршдог энэ гаригт очих нарны гэрэл дөрвөн цагаас урт зам туулдаг. Агаар мандалд нь түр зуурын бараан шуурга үүсэж, тод үүлс хурдтай нүүдэллэнэ.','Устөрөгч, гелий, метан бүхий агаар мандал гүн рүүгээ аажмаар нягтардаг. Буух хатуу гадаргагүй тул үүлэн давхаргын дээгүүр нисэж үзнэ.','Өндрийн мөсөн үүлс'],
+ jupiter:['Хийн аварга','Нарны аймгийн хамгийн том гаригийн өнгө өнгийн зурвас бол эсрэг чигт урсах үүлэн бүсүүд юм.','Бархасбадийн Их улаан толбо бол Дэлхийгээс ч өргөн асар том шуурга. Хэдэн зуун жил үргэлжилж буй энэ шуурга үүлний оройгоос доош хэдэн зуун километр гүнд хүрдэг.','Устөрөгч, гелий зонхилсон агаар мандал нь гүн рүүгээ нягтарна. Бууж зогсох хатуу гадаргагүй тул үүлэн дээгүүр нисэж ажиглана.','Их улаан толбоны дээгүүр'],
+ saturn:['Хийн аварга','Санчирын цагаргийг мөс, чулуулгийн олон тэрбум хэлтэрхий бүрдүүлдэг. Зарим нь тоос шиг жижиг, зарим нь байшин шиг том.','Алсаас нэгдмэл харагдах цагариг үнэндээ олон бүс, завсартай. Дотор талын мөсөн хэсгүүд гаднах хэсгүүдээсээ хурдан тойрдог.','Санчирын агаар мандалд устөрөгч, гелий зонхилно. Буух хатуу гадаргагүй учир эндээс цагаргийг үүлний дээгүүрээс харна.','Цагаргийн доорх алтан үүлс'],
+ uranus:['Мөсөн аварга','Тэнгэрийн вангийн тэнхлэг бараг 98° хазайсан. Тиймээс Нарыг тойрохдоо хажуугаараа өнхөрч буй мэт харагдана.','Тэнхлэгийн хазайлтаас болж нэг туйл нь олон жилийн турш нарны гэрэлд байх үед нөгөө туйлд нь урт шөнө үргэлжилдэг.','Агаар мандлын метан улаан гэрлийг шингээдэг тул гариг цэнхэр ногоон туяатай. Мөсөн аварга гэх нэр нь дотоод найрлагыг нь илтгэнэ. Буух хатуу гадарга байхгүй.','Цэнхэр ногоон манан дунд'],
+ neptune:['Мөсөн аварга','Далайн ван дээр Нарны аймгийн хамгийн ширүүн салхи үлээнэ. Салхины хурд цагт 2 000 километрээс давж чадна.','Нарнаас хамгийн алс оршдог энэ гаригт очих нарны гэрэл дөрвөн цагаас урт зам туулдаг. Агаар мандалд нь түр зуурын бараан шуурга үүсэж, тод үүлс хурдтай нүүдэллэнэ.','Устөрөгч, гелий, метан бүхий агаар мандал гүн рүүгээ аажмаар нягтардаг. Буух хатуу гадаргагүй тул үүлэн давхаргын дээгүүр нисэж үзнэ.','Мөсөн үүлс ба бараан шуурга'],
  pluto:['Одой гариг','Плутоны зүрхэн хэлбэртэй цайвар бүсийн нэг талд хөлдсөн азотын уудам тал бий. Түүний захад усны мөсөн уулс сүндэрлэнэ.','Нарнаас алс орших Койперын бүсийн энэ одой гариг Сарнаас ч жижиг. Зууван замаар явахдаа зарим үед Далай вангаас Наранд илүү ойртдог.','Плутоныг ажиглахад азот, метан, нүүрстөрөгчийн дутуу исэл бүхий сийрэг агаар мандал илэрсэн. 2015 онд New Horizons хөлөг хажуугаар нь нисэж, гадаргын нарийвчилсан зургуудыг авчээ.','Азотын мөсөн тал']
 }
 const paths={
@@ -1834,10 +1923,10 @@ const englishBodies={
  earth:['Earth','Rocky planet','Oceans cover about 71% of Earth’s surface. Seen from space, our planet looks blue.','Earth is the only world known to support life. Water moves between the oceans, land and atmosphere as a liquid, a solid and a gas.','The atmosphere is about 78% nitrogen and 21% oxygen. Earth’s tilted axis gives each hemisphere a cycle of seasons as we orbit the Sun.','Alps · Frozen lake'],
  moon:['Moon','Earth’s natural satellite','The Moon turns once on its axis in the time it takes to orbit Earth. This keeps the same side facing us.','The dark patches are wide, ancient plains of solidified lava. The bright highlands are covered in impact craters.','With almost no atmosphere, the Moon has black skies even in daylight. Water ice has been found in permanently shaded polar craters.','Lunar highlands · Near side'],
  mars:['Mars','Rocky planet','Iron oxides give Martian rocks and soil their red color. Fine dust in the wind also tints the sky.','Mars is cold and dry today. Ancient channels and sedimentary rocks show that rivers flowed and lakes once filled basins here.','Jezero Crater was once a lake. NASA’s Perseverance rover landed there in 2021. Switch to the panorama on the surface to see its photographs.','Red cliffs'],
- jupiter:['Jupiter','Gas giant','Clouds streaming in opposite directions form colorful bands around the largest planet in the Solar System.','The Great Red Spot is a storm wider than Earth. It has lasted for centuries and extends hundreds of kilometers below the clouds.','The hydrogen and helium atmosphere grows denser with depth. With no solid ground to land on, we explore from above the clouds.','Swirling cloud bands'],
- saturn:['Saturn','Gas giant','Billions of pieces of ice and rock form Saturn’s rings. Some are as small as dust, others as big as houses.','Up close, the rings resolve into bands and gaps. Icy particles in the inner rings orbit faster than those farther out.','Saturn’s atmosphere is mostly hydrogen and helium. It has no solid surface, so this view looks up at the rings from the cloud tops.','Beneath the rings'],
- uranus:['Uranus','Ice giant','The spin axis of Uranus tilts almost 98°. The planet appears to roll on its side as it orbits the Sun.','The tilt leaves one pole in sunlight for many years while the other experiences a long night.','Methane absorbs red light, giving Uranus its blue-green color. The term ice giant refers to its interior composition. There is no solid ground to stand on.','Blue-green haze'],
- neptune:['Neptune','Ice giant','The fastest winds in the Solar System blow across Neptune. They can exceed 2,000 kilometers per hour.','Sunlight takes more than four hours to reach this distant planet. Dark storms form and fade while bright clouds race across the atmosphere.','The hydrogen, helium and methane atmosphere grows denser with depth. We fly above the clouds because there is no solid surface.','High ice clouds'],
+ jupiter:['Jupiter','Gas giant','Clouds streaming in opposite directions form colorful bands around the largest planet in the Solar System.','The Great Red Spot is a storm wider than Earth. It has lasted for centuries and extends hundreds of kilometers below the clouds.','The hydrogen and helium atmosphere grows denser with depth. With no solid ground to land on, we explore from above the clouds.','Above the Great Red Spot'],
+ saturn:['Saturn','Gas giant','Billions of pieces of ice and rock form Saturn’s rings. Some are as small as dust, others as big as houses.','Up close, the rings resolve into bands and gaps. Icy particles in the inner rings orbit faster than those farther out.','Saturn’s atmosphere is mostly hydrogen and helium. It has no solid surface, so this view looks up at the rings from the cloud tops.','Golden clouds beneath the rings'],
+ uranus:['Uranus','Ice giant','The spin axis of Uranus tilts almost 98°. The planet appears to roll on its side as it orbits the Sun.','The tilt leaves one pole in sunlight for many years while the other experiences a long night.','Methane absorbs red light, giving Uranus its blue-green color. The term ice giant refers to its interior composition. There is no solid ground to stand on.','Inside the blue-green haze'],
+ neptune:['Neptune','Ice giant','The fastest winds in the Solar System blow across Neptune. They can exceed 2,000 kilometers per hour.','Sunlight takes more than four hours to reach this distant planet. Dark storms form and fade while bright clouds race across the atmosphere.','The hydrogen, helium and methane atmosphere grows denser with depth. We fly above the clouds because there is no solid surface.','Ice clouds above a dark storm'],
  pluto:['Pluto','Dwarf planet','A vast plain of frozen nitrogen fills one side of Pluto’s bright heart. Mountains of water ice rise along its edge.','This Kuiper Belt dwarf planet is smaller than our Moon. Its elongated orbit sometimes brings it closer to the Sun than Neptune.','Pluto has a thin atmosphere of nitrogen, methane and carbon monoxide. In 2015, New Horizons flew past and photographed the surface in detail.','Nitrogen ice plain']
 }
 for(const b of B){
