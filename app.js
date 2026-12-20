@@ -1550,7 +1550,7 @@ function detail(){
  (!surface?row('Камераас гадарга хүртэл',fmtKm(Math.max(0,len(sub(cam.pos,b.p))-b.R))):'')+'</dl><small>'+(b.id==='pluto'?'New Horizons хөлгийн зурагт өмнөд туйл бүрэн багтаагүй тул дутуу хэсгийн өнгө, гадаргыг загварчилсан.<br><br>':'')+'Зайг сонгосон агшнаар ойролцоолсон. Хугацааг Дэлхийн нэгжээр илэрхийлэв. &nbsp; <a target="_blank" rel="noopener" href="'+nasa(b)+'">NASA Science ↗</a></small>')
 }
 $('more').onclick=$('location').onclick=detail
-$('help').onclick=()=>popup(`<div class="eyebrow">Нарны аймаг 3D</div><h2>Удирдлага</h2>
+$('help').onclick=()=>popup(`<div class="eyebrow">Сансар 3D</div><h2>Удирдлага</h2>
 <p>Доод эгнээнээс очих газраа сонгоод чирж эргүүлнэ. Хулганы дугуй эсвэл хоёр хуруугаар ойртуулж, холдуулна. + болон − товчийг удаан дарж зайг тасралтгүй өөрчилнө. Бай тэмдэгтэй товчоор анхны харагдацад буцна.</p>
 <h3>Сансарт</h3><p>Зүүн дээд талын лого дээр дарж тойрог замуудыг бүхэлд нь харна. Цааш холдсоор Сүүн замд хүрнэ. Баруун дээд талын мушгиа тэмдэг, эсвэл давхаргын цэсээр хүссэн бүсдээ шууд очно. Баруун товчоор чирч, эсвэл WASD, Q, E товчоор ниснэ. Shift дарвал хурдасна. Огноог дарж одоогийн цагт шилжинэ. Зай авах товчоор хугацааг зогсоож, үргэлжлүүлнэ.</p>
 <p>Холдох үед гариг нэг пиксел болтол жижгэрнэ. Нарийн сум тухайн гаригийг заана. Нэр дээр нь дарж ойртоорой. Хулганы дугуйгаар үргэлжлүүлэн ойртоход шууд гадарга эсвэл үүлэн давхаргад очно.</p>
@@ -2047,8 +2047,9 @@ const englishZones=[
 zones.forEach((z,i)=>['name','type','blurb','more','short'].forEach((k,j)=>{if(z[k])words.set(z[k],englishZones[i][j])}))
 for(const [en,mn] of Object.entries(starNames))words.set(mn,en)
 SPD.forEach((s,i)=>words.set(s[1],['Paused','Real time','1 s = 1 min','1 s = 1 hour','1 s = 1 day','1 s = 7 days','1 s = 1 month','1 s = 1 year'][i]))
-const phrases=`Нарны аймаг 3D|Solar System 3D
-Нарны аймгийн интерактив 3D дүрслэл|Interactive 3D Solar System
+const phrases=`Сансар|Space
+Сансар 3D|Space 3D
+Сансрын интерактив 3D дүрслэл|Interactive 3D view of space
 Нарны аймгийг бүхэлд нь харах|Show the Solar System
 Одоогийн цагт очих|Go to the current time
 Удаашруулах|Slow down
@@ -2204,7 +2205,7 @@ function localize(root,restore=false){
 function setLanguage(en){
  english=en
  document.documentElement.lang=en?'en':'mn'
- document.title=en?'Solar System 3D':'Нарны аймаг 3D'
+ document.title=en?'Space 3D':'Сансар 3D'
  const button=$('language')
  button.textContent=en?'MN':'EN'
  button.title=en?'Монгол хэлээр үзэх':'Switch to English'

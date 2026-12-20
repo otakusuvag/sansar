@@ -67,7 +67,6 @@ header>*{pointer-events:auto}
 @media(max-width:1280px) and (min-width:1141px){#tools{gap:6px}header #galaxy{width:43px;padding:0}#galaxy span{display:none}}
 @media(max-width:1010px) and (min-width:851px){header #clock{left:47.5%}}
 @media(max-width:425px){header #tools{gap:4px}header #home{font-size:14px;gap:4px}#language{font-size:11px}}
-@media(max-width:380px){header #home span{display:none}header #home small{display:block}}
 .round{width:43px;height:43px}
 .round:hover,.popover button:hover,#zoom button:hover,#play:hover{background-color:#293342}
 .popover{position:absolute;right:0;top:59px;min-width:198px;padding:6px;border-radius:17px;box-shadow:0 15px 60px #0005;background-color:#0d1321ed}

@@ -1,6 +1,6 @@
-# Нарны аймаг 3D · Solar System 3D
+# Сансар 3D · Space 3D
 
-Монгол, англи хэлтэй Нарны аймгийн интерактив загвар. Нарнаас эхлээд Сүүн зам, түүний төвийн хар нүх, ажиглагдах орчлон хүртэл аялж болно.
+Сансар 3D загвараар Нарны аймгийн гаригуудаас эхлээд Сүүн зам, түүний төвийн хар нүх, ажиглагдах орчлон хүртэл аялж болно. Монгол, англи хэлээр үзэх боломжтой.
 
 **Ажиллуулах** — Хавтсыг бүхэлд нь татаж, задалсны дараа `index.html`-ийг WebGL 2 дэмждэг хөтөч дээр нээнэ. Интернэт холболт, сервер, нэмэлт сан шаардахгүй.
 
@@ -11,7 +11,7 @@
 
 ## Run offline
 
-Download and extract the entire repository. Open `index.html` in a browser with WebGL 2 enabled. All scripts, fonts, images and catalogs load locally. To create a portable single HTML file with Node.js, run `node offline.mjs`. The result is `dist/Solar-3D.html`.
+Download and extract the entire repository. Open `index.html` in a browser with WebGL 2 enabled. All scripts, fonts, images and catalogs load locally. To create a portable single HTML file with Node.js, run `node offline.mjs`. The result is `dist/Sansar-3D.html`.
 
 The editable viewer code is in `app.js`, with sections for orbital calculations, terrain, weather, interstellar scales, language and controls. The layout is in `index.html` and `viewer.css`. The four data scripts contain the compressed maps and catalogs used by the renderer.
 
