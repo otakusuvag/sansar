@@ -799,7 +799,17 @@ function refocus(b){const d=sub(cam.pos,b.p),l=len(d),ty=Math.atan2(d[0],d[2]),t
 // surface.js
 const landCam=new THREE.PerspectiveCamera(64,1,.04,9500), groundScene=new THREE.Scene()
 let groundYaw=0,groundPitch=0,site=null
-function freeLand(){site?.maps?.forEach(rt=>rt.dispose());site?.caster?.dispose();groundScene.traverse(o=>{if(o.isInstancedMesh)o.dispose();o.geometry?.dispose();o.material?.dispose()});groundScene.clear();site=null}
+function freeLand(){
+ site?.clouds?.dispose()
+ site?.maps?.forEach(rt=>rt.dispose())
+ site?.caster?.dispose()
+ groundScene.traverse(o=>{
+  if(o.isInstancedMesh)o.dispose()
+  o.geometry?.dispose()
+  o.material?.dispose()
+ })
+ groundScene.clear();site=null
+}
 
 
 
@@ -995,7 +1005,15 @@ function stormField(){
  t.wrapS=t.wrapT=t.wrapR=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipMapLinearFilter;t.needsUpdate=true
  return t
 }
-const gasFS=`
+const gasVS=`varying vec3 vD;
+ varying vec2 vUV;
+ void main(){
+  vUV=position.xy*.5+.5;
+  vec2 slope=position.xy/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+  vD=vec3(slope,-1.)*mat3(viewMatrix);
+  gl_Position=vec4(position.xy,0.,1.);
+ }`
+const gasCommon=`
  precision highp sampler3D;
  varying vec3 vD;
  uniform float time;
@@ -1004,11 +1022,24 @@ const gasFS=`
  uniform sampler3D storm;
  uniform vec3 lightDir;
  float n3(vec3 p,float lod){return textureLod(storm,p,lod).r;}
- // Each profile maps a world point to a noise coordinate and a structural
- // feature (radius, belt or jet). Shadow rays use the same mapping as the eye.
  #if BODY==6
  const vec2 wind=vec2(0.);
  const vec3 haze=vec3(.906,.605,.403), top=vec3(.16,.076,.078),lit=vec3(1.,.884,.694);
+ #elif BODY==7
+ const vec2 wind=vec2(.169,.003);
+ const vec3 haze=vec3(1.,.765,.459), top=vec3(.065,.063,.106),lit=vec3(1.,.918,.723);
+ #elif BODY==8
+ const vec2 wind=vec2(-.205,.016);
+ const vec3 haze=vec3(.608,.896,.869),top=vec3(.018,.19,.248),lit=vec3(.827,1.,.978);
+ #else
+ const vec2 wind=vec2(.236,-.018);
+ const vec3 haze=vec3(.214,.443,.78),top=vec3(.004,.012,.063),lit=vec3(.847,.938,1.);
+ #endif
+`
+const cloudFS=gasCommon+`
+ // Each profile maps a world point to a noise coordinate and a structural
+ // feature (radius, belt or jet). Shadow rays use the same mapping as the eye.
+ #if BODY==6
  vec4 fieldCoord(vec3 p){
   // Offset oval vortex. The red core and its collar turn in place.
   vec2 x=(p.xz-vec2(.48,-6.55))/vec2(4.32,3.16);
@@ -1021,8 +1052,6 @@ const gasFS=`
   return vec4(vec3(f.x*.043,p.y*.085,f.y*.076)+vec3(.17,.52,.69),collar);
  }
  #elif BODY==7
- const vec2 wind=vec2(.169,.003);
- const vec3 haze=vec3(1.,.765,.459), top=vec3(.065,.063,.106),lit=vec3(1.,.918,.723);
  vec4 fieldCoord(vec3 p){
   // Broad parallel bands with a slight meander along the jets.
   float z=p.z-.16*p.x+.34*sin(.64*p.x+.28*p.z)+.17*sin(.83*p.z);
@@ -1030,16 +1059,12 @@ const gasFS=`
   return vec4(vec3(.019*p.x,.082*p.y,.068*z)+vec3(.67,.22,.49),belt);
  }
  #elif BODY==8
- const vec2 wind=vec2(-.205,.016);
- const vec3 haze=vec3(.608,.896,.869),top=vec3(.018,.19,.248),lit=vec3(.827,1.,.978);
  vec4 fieldCoord(vec3 p){
   // Long, nearly level streaks seen through a deep layer of diffuse haze.
   float z=p.z+.31*p.x+.37*sin(.46*p.x+.16*p.z);
   return vec4(vec3(p.x*.012,p.y*.06,z*.092)+vec3(.27,.73,.143),sin(z*.92+.37*sin(z)));
  }
  #else
- const vec2 wind=vec2(.236,-.018);
- const vec3 haze=vec3(.214,.443,.78),top=vec3(.004,.012,.063),lit=vec3(.847,.938,1.);
  vec4 fieldCoord(vec3 p){
   // A deep deck punctuated by fast, oblique, ice-bright cloud tops.
   float z=p.z+.42*p.x+.88*sin(.46*p.x+.43*p.z)+.33*sin(.88*p.z);
@@ -1067,62 +1092,9 @@ const gasFS=`
   #endif
   return air*(1.+.28*squall)-height+.14*squall;
  }
- float lane(float r,float lo,float hi,float aa){
-  return smoothstep(lo-aa,lo+aa,r)*(1.-smoothstep(hi-aa,hi+aa,r));
- }
- vec3 ringsInSky(vec3 d,vec3 sky){
-  // A ray from the local vertical at a southern latitude meets the equatorial plane.
-  vec3 axis=vec3(.236,-.618,-.7499);
-  float cosRay=dot(axis,d);
-  float t=.618/max(.05,cosRay);
-  float r=length(vec3(0.,1.,0.)+t*d);
-  float aa=max(fwidth(r)*.68,.0006);
-  float C=lane(r,1.28,1.576,aa),B=lane(r,1.58,2.018,aa),A=lane(r,2.099,2.348,aa);
-  float dust=lane(r,2.402,2.409,aa);
-  float band=.86+.065*cos(64.*r+sin(35.*r))+.043*cos(157.*r)*exp(-aa*82.)+.052*sin(510.*r)*exp(-aa*244.);
-  float gaps=lane(r,2.287,2.298,aa)+.52*lane(r,1.905,1.913,aa)+.27*lane(r,1.667,1.675,aa);
-  float optical=(.19*C+.96*B+.63*A+.25*dust+.07*lane(r,1.34,2.35,aa))*band*(1.-gaps);
-  vec3 dustColor=mix(vec3(.98,.808,.603),vec3(.89,.817,.723),smoothstep(1.63,2.31,r));
-  return mix(sky,dustColor,optical*smoothstep(.005,.29,d.y)*smoothstep(.02,.12,cosRay));
- }
  void main(){
   vec3 d=normalize(vD),L=lightDir;
-  float ray=length(d-L),mu=max(dot(d,L),0.);
-  float up=max(d.y,0.);
-  // The upper clouds have their own velocities, independent of the view.
-  vec3 sky=mix(haze,top,1.-exp(-3.9*up));
-  vec3 upper=d*vec3(.28,.83,.32)+vec3(-wind.x*time*.015,.45,.76);
-  float veil=n3(upper,.4)-.5;
-  float streak=n3(upper*vec3(2.9,3.7,2.2)+veil*.113,.65)-.5;
-  float disc=1.-smoothstep(.005,.009,ray);
-  #if BODY==6
-   sky*=1.+(.67*veil+.49*streak)*smoothstep(.01,.22,up);
-   sky*=mix(vec3(1.),vec3(.73,.66,.65),squall);
-   sky+=lit*(.32*pow(mu,12.)+.69*exp(-ray*17.)+disc);
-  #elif BODY==7
-   sky+=lit*(.25*veil+.14*streak)*smoothstep(.02,.3,up);
-   sky*=mix(vec3(1.),vec3(.79,.7,.63),squall);
-   sky=ringsInSky(d,sky);
-   sky+=vec3(1.,.682,.349)*(.34*pow(mu,12.)+.43*exp(-ray*9.))+lit*(.85*exp(-ray*49.)+disc);
-  #elif BODY==8
-   sky=mix(haze,top,1.-exp(-4.08*up));
-   float frost=n3(d*vec3(.18,2.3,.4)+vec3(.013*time,veil*.15,.12),.81);
-   // An inclined sheet of thin overhead haze at a fixed height.
-   vec2 h=cameraPosition.xz+d.xz*((7.-cameraPosition.y)/max(up,.04));
-   h.x+=.48*time;
-   vec3 hv=vec3(h.x*.003,.41,(h.y+.35*h.x+.82*sin(h.x*.17))*.031);
-   float hlod=clamp(log2(max(.001,128.*max(length(dFdx(hv)),length(dFdy(hv))))),0.,4.);
-   float plumes=n3(hv,hlod);
-   float wisps=n3(hv*3.1+plumes*.108,hlod+1.6);
-   sky=mix(sky,lit,.56*smoothstep(.46,.73,plumes*.61+wisps*.39)*smoothstep(.08,.24,up));
-   sky+=lit*(.18*streak+.31*(frost-.48))*smoothstep(.02,.26,up);
-   sky+=lit*(.23*pow(mu,5.)+.32*exp(-ray*17.)+.68*disc);
-  #else
-   sky=mix(haze,top,1.-exp(-6.8*up));
-   float trail=n3(d*vec3(.28,2.6,.63)+vec3(-time*.022,veil*.19,.82),.64);
-   sky+=lit*(.22*smoothstep(.45,.8,trail+.21*streak)*smoothstep(.03,.24,up));
-   sky+=lit*(.1*pow(mu,12.)+.34*exp(-ray*19.)+disc);
-  #endif
+  float mu=max(dot(d,L),0.);
   // Advect the entire volume, including the shadow samples, in world space.
   // The camera controls only the origin and direction of a ray.
   vec3 eye=cameraPosition;
@@ -1208,7 +1180,6 @@ const gasFS=`
     acc+=T*alpha*col;T*=1.-alpha;
    }
   }
-  vec3 base=mix(haze*(1.-.13*squall),sky,smoothstep(-.11,.085,d.y));
   // Resolve wispy surface texture in the drifting cloud frame, once per ray.
   // A continuous depth prevents the detail from snapping between march slices.
   vec3 hit=eye+d*(front/max(1.-T*T,.0001));
@@ -1220,6 +1191,8 @@ const gasFS=`
    vec3 q=hit*vec3(.26,.31,.28);
   #endif
   float slope=max(length(dFdx(q)),length(dFdy(q)));
+  // Alpha stores transmittance. Empty rays need no detail lookups.
+  if(T==1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
   float roughness=clamp(log2(max(.001,116.*slope)),0.,5.);
   float curl=n3(q*.47,roughness-.5)-.5;
   float ridge=n3(q+curl*.114,roughness+.41)-.5;
@@ -1233,14 +1206,138 @@ const gasFS=`
   #else
    acc*=1.+visibility*(.4*ridge+.22*mist+.22*curl);
   #endif
-  vec3 c=acc+T*base;
+  gl_FragColor=vec4(acc,T);
+ }`
+const gasFS=gasCommon+`
+ varying vec2 vUV;
+ uniform sampler2D cloudLayer;
+ uniform vec4 cloudUV;
+ float lane(float r,float lo,float hi,float aa){
+  return smoothstep(lo-aa,lo+aa,r)*(1.-smoothstep(hi-aa,hi+aa,r));
+ }
+ vec3 ringsInSky(vec3 d,vec3 sky){
+  // A ray from the local vertical at a southern latitude meets the equatorial plane.
+  vec3 axis=vec3(.236,-.618,-.7499);
+  float cosRay=dot(axis,d);
+  float t=.618/max(.05,cosRay);
+  float r=length(vec3(0.,1.,0.)+t*d);
+  float aa=max(fwidth(r)*.68,.0006);
+  float C=lane(r,1.28,1.576,aa),B=lane(r,1.58,2.018,aa),A=lane(r,2.099,2.348,aa);
+  float dust=lane(r,2.402,2.409,aa);
+  float band=.86+.065*cos(64.*r+sin(35.*r))+.043*cos(157.*r)*exp(-aa*82.)+.052*sin(510.*r)*exp(-aa*244.);
+  float gaps=lane(r,2.287,2.298,aa)+.52*lane(r,1.905,1.913,aa)+.27*lane(r,1.667,1.675,aa);
+  float optical=(.19*C+.96*B+.63*A+.25*dust+.07*lane(r,1.34,2.35,aa))*band*(1.-gaps);
+  vec3 dustColor=mix(vec3(.98,.808,.603),vec3(.89,.817,.723),smoothstep(1.63,2.31,r));
+  return mix(sky,dustColor,optical*smoothstep(.005,.29,d.y)*smoothstep(.02,.12,cosRay));
+ }
+ void main(){
+  vec3 d=normalize(vD),L=lightDir;
+  float ray=length(d-L),mu=max(dot(d,L),0.);
+  float up=max(d.y,0.);
+  // The upper clouds have their own velocities, independent of the view.
+  vec3 sky=mix(haze,top,1.-exp(-3.9*up));
+  vec3 upper=d*vec3(.28,.83,.32)+vec3(-wind.x*time*.015,.45,.76);
+  float veil=n3(upper,.4)-.5;
+  float streak=n3(upper*vec3(2.9,3.7,2.2)+veil*.113,.65)-.5;
+  float disc=1.-smoothstep(.005,.009,ray);
+  #if BODY==6
+   sky*=1.+(.67*veil+.49*streak)*smoothstep(.01,.22,up);
+   sky*=mix(vec3(1.),vec3(.73,.66,.65),squall);
+   sky+=lit*(.32*pow(mu,12.)+.69*exp(-ray*17.)+disc);
+  #elif BODY==7
+   sky+=lit*(.25*veil+.14*streak)*smoothstep(.02,.3,up);
+   sky*=mix(vec3(1.),vec3(.79,.7,.63),squall);
+   sky=ringsInSky(d,sky);
+   sky+=vec3(1.,.682,.349)*(.34*pow(mu,12.)+.43*exp(-ray*9.))+lit*(.85*exp(-ray*49.)+disc);
+  #elif BODY==8
+   sky=mix(haze,top,1.-exp(-4.08*up));
+   float frost=n3(d*vec3(.18,2.3,.4)+vec3(.013*time,veil*.15,.12),.81);
+   // An inclined sheet of thin overhead haze at a fixed height.
+   vec2 h=cameraPosition.xz+d.xz*((7.-cameraPosition.y)/max(up,.04));
+   h.x+=.48*time;
+   vec3 hv=vec3(h.x*.003,.41,(h.y+.35*h.x+.82*sin(h.x*.17))*.031);
+   float hlod=clamp(log2(max(.001,128.*max(length(dFdx(hv)),length(dFdy(hv))))),0.,4.);
+   float plumes=n3(hv,hlod);
+   float wisps=n3(hv*3.1+plumes*.108,hlod+1.6);
+   sky=mix(sky,lit,.56*smoothstep(.46,.73,plumes*.61+wisps*.39)*smoothstep(.08,.24,up));
+   sky+=lit*(.18*streak+.31*(frost-.48))*smoothstep(.02,.26,up);
+   sky+=lit*(.23*pow(mu,5.)+.32*exp(-ray*17.)+.68*disc);
+  #else
+   sky=mix(haze,top,1.-exp(-6.8*up));
+   float trail=n3(d*vec3(.28,2.6,.63)+vec3(-time*.022,veil*.19,.82),.64);
+   sky+=lit*(.22*smoothstep(.45,.8,trail+.21*streak)*smoothstep(.03,.24,up));
+   sky+=lit*(.1*pow(mu,12.)+.34*exp(-ray*19.)+disc);
+  #endif
+  vec3 base=mix(haze*(1.-.13*squall),sky,smoothstep(-.11,.085,d.y));
+  vec2 uv=clamp(vUV*cloudUV.xy,cloudUV.zw,cloudUV.xy-cloudUV.zw);
+  vec4 cloud=texture2D(cloudLayer,uv);
+  vec3 c=cloud.rgb+cloud.a*base;
   c=mix(c,sky,smoothstep(.012,.205,d.y));
   c+=.086*lit*exp(-abs(d.y)*22.)*(.34+.66*mu);
   gl_FragColor=vec4(c,1.);
  }`
 
-
-
+// March only the clouds at a variable pixel budget. The horizon, sunlight
+// and Saturn's thin ring gaps always use the full display resolution.
+function makeCloudPass(sky,U,body){
+ const target=new THREE.WebGLRenderTarget(1,1,{
+  depthBuffer:false,stencilBuffer:false,generateMipmaps:false,
+  minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter
+ })
+ const pass=new THREE.Scene()
+ const volume=new THREE.Mesh(sky.geometry,new THREE.ShaderMaterial({
+  uniforms:U,vertexShader:gasVS,fragmentShader:cloudFS,
+  defines:{BODY:body},depthTest:false,depthWrite:false
+ }))
+ volume.frustumCulled=false
+ pass.add(volume)
+ const uv=target.viewport.clone()
+ sky.material.uniforms={...U,cloudLayer:{value:target.texture},cloudUV:{value:uv}}
+ let width=0,height=0,quality=1,hold=0,scale=1
+ let frames=0,seconds=0,fastWindows=0
+ let yaw=groundYaw,pitch=groundPitch,fov=landCam.fov
+ function draw(dt,moving){
+  const w=cv.width,h=cv.height
+  if(width!==w||height!==h){
+   width=w;height=h
+   const cap=mobile()?540000:1500000
+   const ratio=Math.min(1,Math.sqrt(cap/Math.max(1,w*h)))
+   target.setSize(Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio)))
+   frames=seconds=fastWindows=0
+  }
+  // Do not resize the canvas or reallocate the target on a drag. Change
+  // just its active viewport and sample inside its half-texel border.
+  const turning=yaw!==groundYaw||pitch!==groundPitch||fov!==landCam.fov
+  yaw=groundYaw;pitch=groundPitch;fov=landCam.fov
+  hold=(turning||moving) ? .18 : Math.max(0,hold-dt)
+  // Back off on slow hardware and only raise the resting budget after
+  // sustained headroom. Fast drag frames don't predict the cost at rest.
+  if(dt>0&&!document.hidden){
+   seconds+=dt
+   if(++frames===10){
+    const avg=seconds/frames
+    if(avg>.021){
+     quality=Math.max(.32,quality*Math.max(.58,Math.sqrt(.016/avg)))
+     fastWindows=0
+    }else{
+     fastWindows=avg<.018&&hold===0&&scale===quality ? fastWindows+1 : 0
+     if(fastWindows>=6){quality=Math.min(1,quality+.075);fastWindows=0}
+    }
+    seconds=frames=0
+   }
+  }
+  const goal=Math.max(.27,quality*(hold>0 ? .62 : 1))
+  scale=Math.min(goal,scale+dt*1.6)
+  const renderW=Math.max(1,Math.round(target.width*scale))
+  const renderH=Math.max(1,Math.round(target.height*scale))
+  target.viewport.set(0,0,renderW,renderH)
+  uv.set(renderW/target.width,renderH/target.height,.5/target.width,.5/target.height)
+  R3.setRenderTarget(target)
+  R3.render(pass,landCam)
+  R3.setRenderTarget(null)
+ }
+ return {draw,dispose(){volume.material.dispose();target.dispose()}}
+}
 
 // weather.js
 let fieldTex
@@ -1360,10 +1457,11 @@ function resetLand(){
   U.storm={value:stormField()}
   U.lightDir.value.set(...view.sun,-1).normalize()
  }
- const sky=new THREE.Mesh(new THREE.SphereGeometry(4100,72,36),new THREE.ShaderMaterial({
- uniforms:U,vertexShader:domeVS,fragmentShader:giant(b)?gasFS:vol?volumeFS:skyFS,depthTest:false,depthWrite:false,side:THREE.BackSide,defines:{BODY:i,PHOTO:panorama?1:0}}))
+ const sky=new THREE.Mesh(view?new THREE.PlaneGeometry(2,2):new THREE.SphereGeometry(4100,72,36),new THREE.ShaderMaterial({
+ uniforms:U,vertexShader:view?gasVS:domeVS,fragmentShader:view?gasFS:vol?volumeFS:skyFS,depthTest:false,depthWrite:false,side:view?THREE.DoubleSide:THREE.BackSide,defines:{BODY:i,PHOTO:panorama?1:0}}))
  sky.renderOrder=-100;groundScene.add(sky)
  site={b,U,sky,height:()=>0,approach:panorama||reduced?0:1}
+ if(view){sky.frustumCulled=false;site.clouds=makeCloudPass(sky,U,i)}
  if(!vol&&!panorama)stoneSite(b,U)
  if(i===5&&!panorama){landCam.layers.enable(1);movingSand(U)}
  if(b===sun)solarArcs()
@@ -1395,6 +1493,7 @@ function renderLand(dt){
  site.trackLight?.(p)
  p.y+=a*(b===sun||giant(b)?1.25:6)
  landCam.rotation.set(groundPitch-a*.28,groundYaw,0,'YXZ');sky.position.copy(p)
+ site.clouds?.draw(dt,x||y||z||a)
  R3.clear();R3.render(groundScene,landCam);p.y=eye
 }
 
