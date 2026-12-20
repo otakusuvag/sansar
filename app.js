@@ -1537,7 +1537,6 @@ const row=(a,b,i)=>'<div><dt>'+(i?icon(i):'')+a+'</dt><dd>'+b+'</dd></div>'
 const distOf=b=>b.parent?len(sub(b.p,byId.earth.p)):b===sun?len(byId.earth.p):len(b.p)
 const dLabel=b=>b.parent||b===sun?'Дэлхийгээс зай':'Нарнаас зай'
 const period=b=>b===sun?'Галактикийг тойрох':b.parent?'Дэлхийг тойрох':'Нарыг тойрох'
-const landLabel=b=>b===sun?'Фотосфер дээр очих':giant(b)?'Үүлэн дээгүүр нисэх':b.id==='earth'?'360° зураг үзэх':'Гадарга дээр буух'
 function quick(b){
  $('quick').innerHTML=row('Диаметр',KM(b.R*2),'diameter')+row(dLabel(b),fmtKm(distOf(b)),'star')+row(period(b),b.per,'orbit')
  localize($('quick'))
@@ -2086,10 +2085,7 @@ const phrases=`Нарны аймаг 3D|Solar System 3D
 Гэрэл туулах хугацаа|Light travel time
 Тэнхлэгээ эргэх|Rotation period
 Камераас гадарга хүртэл|Distance to surface
-Фотосфер дээр очих|Visit the photosphere
-Үүлэн дээгүүр нисэх|Fly above the clouds
-360° зураг үзэх|View 360° panorama
-Гадарга дээр буух|Land on the surface
+Гадарга дээр очих|Go to the surface
 Эргэн тойрноо харах|Look around
 Чирж эргэн тойрноо харах|Drag to look around
 Чирж эргүүлэх|Drag to rotate
@@ -2225,7 +2221,7 @@ $('language').onclick=()=>setLanguage(!english)
 // controls.js
 const sc=$('sc'),mk=$('mk'),keys=new Set(),ptr=new Map(),reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
 let surface=null,panorama=false,wide=false,elapsed=0,last=performance.now(),lastUI=-1,phase=0,changeId=0
-let wheelGoal=null,descent=null,carryUntil=0
+let zoomGoal=null,descent=null,carryUntil=0
 const mobile=()=>!(innerHeight<571&&innerWidth>innerHeight)&&(innerWidth<=850||innerWidth<=innerHeight)
 const lookAt=b=>Math.atan2(-b.p[0],-b.p[2])+(b===sun?1.33:b.id==='saturn'?.54:b.id==='moon'?.69:1.01)
 const pitchOf=b=>b.id==='saturn'?.13:b===sun?.05:b.id==='earth'?.23:-.16
@@ -2331,7 +2327,7 @@ function setSel(b){
  $('name').textContent=b.n
  $('name').className=b.n.length>11?'longer':b.n.length>7?'long':''
  $('intro').textContent=notes[b.id][1]
- $('land').innerHTML=icon(b===sun?'star':giant(b)?'air':b.id==='earth'?'photo':'land')+landLabel(b)
+ $('land').innerHTML=icon(b===sun?'star':giant(b)?'air':b.id==='earth'?'photo':'land')+'Гадарга дээр очих'
  quick(b)
  localize($('info'))
 }
@@ -2397,16 +2393,16 @@ function groundUI(){
  hint()
 }
 function cancelDescent(){
- wheelGoal=null
+ zoomGoal=null
  if(descent){descent=null;camera.zoom=1;camera.updateProjectionMatrix()}
 }
-function visit(b,photo=false,fromWheel=false){
+function visit(b,photo=false,fromZoom=false){
  cancelDescent()
  if(b.id==='earth')photo=true
  cruise=null
  const id=++changeId
  keys.clear();ptr.clear();anim=null
- const dive=fromWheel&&!reduced
+ const dive=fromZoom&&!reduced
  if(dive){
   cam.target=null
   descent={id,b,t:0,from:cam.dist,enter:null}
@@ -2418,7 +2414,7 @@ function visit(b,photo=false,fromWheel=false){
   surface=b;panorama=photo
   weatherActive=!photo&&!!weatherKinds[b.id]
   resetLand();groundUI();setSel(b)
-  if(fromWheel){
+  if(fromZoom){
    carryUntil=performance.now()+450
    if(dive){site.swoop=1;site.startFov=landCam.fov}
   }
@@ -2430,7 +2426,8 @@ function visit(b,photo=false,fromWheel=false){
  })
 }
 function approachSurface(dt){
- if(wheelGoal&&cam.focus===wheelGoal&&sel===wheelGoal&&!anim&&cam.dist<=minDist(sel)*1.07)visit(sel,false,true)
+ // Wait for the actual camera to approach, even when zoom began mid-flight.
+ if(zoomGoal&&cam.focus===zoomGoal&&sel===zoomGoal&&!anim&&cam.dist<=sel.R*1.55)visit(sel,false,true)
  if(!descent)return
  if(descent.id!==changeId||cam.focus!==descent.b)return cancelDescent()
  const a=descent
@@ -2458,25 +2455,25 @@ $('return').onclick=()=>leave(sel)
 $('photo').onclick=()=>visit(sel,!panorama)
 $('land').onclick=()=>visit(sel)
 $('reset').onclick=()=>holeMode?openHole():surface?resetLand():level>=0?jump(level):sel?lockOn(sel):wideView()
-function zoom(f,wheel=false){
+function zoom(f){
+ if(!Number.isFinite(f)||f<=0||f===1)return
  if(holeMode){holeDistance=clamp(holeDistance*f,6,65);return}
  if(descent){
   if(f<=1)return
   cancelDescent()
  }
- if(wheel&&surface&&performance.now()<carryUntil)return
- if(f>=1)wheelGoal=null
+ if(surface&&performance.now()<carryUntil)return
  cruise=null
  if(surface){site.swoop=0;landCam.fov=clamp(landCam.fov*f,17,88);landCam.updateProjectionMatrix();return}
+ // Wheel, pinch, on-screen controls and keyboard use the same approach.
+ zoomGoal=f<1?sel:null
+ if(!anim&&!cam.focus&&sel)refocus(sel)
  if(anim){
   anim.d1=clamp(anim.d1*f,minDist(anim.b),4e10)
-  if(wheel&&f<1&&anim.d1<=minDist(anim.b))wheelGoal=anim.b
   return
  }
- if(!cam.focus&&sel){refocus(sel);return}
  const prev=cam.target??cam.dist
  cam.target=clamp(prev*Math.pow(f,prev>AU*10?2.40:prev>AU*.002?1.77:1.08),cam.focus?minDist(cam.focus):.4,MAXDIST)
- if(wheel&&f<1&&sel&&cam.focus===sel&&cam.target<=minDist(sel))wheelGoal=sel
 }
 function updateZoom(dt){
  if(cam.target==null)return
@@ -2499,9 +2496,13 @@ for(const id of ['plus','minus']){
  const stop=()=>{clearTimeout(timer);clearInterval(repeat);bt.classList.remove('held')}
  bt.onpointerdown=e=>{
   stop();held=false;bt.setPointerCapture(e.pointerId)
+  const startView=surface
   timer=setTimeout(()=>{
    held=true;bt.classList.add('held')
-   repeat=setInterval(()=>zoom(Math.pow(factor,surface?.27:.75)),46)
+   repeat=setInterval(()=>{
+    if(surface!==startView){stop();return}
+    zoom(Math.pow(factor,surface ? .27 : .75))
+   },46)
   },300)
  }
  bt.onclick=e=>{if(!held||e.detail===0)zoom(factor);held=false}
@@ -2510,8 +2511,11 @@ for(const id of ['plus','minus']){
  addEventListener('blur',stop)
 }
 addEventListener('wheel',e=>{
- if($('modal').open||e.target.closest('#options,#speeds,#sc'))return
- e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode?.04:.0012),-.6,.6)),true)
+ if($('modal').open||e.target.closest('#options,#speeds')||!e.deltaY)return
+ // Let horizontal trackpad and Shift+wheel gestures scroll the planet strip.
+ if(e.target.closest('#sc')&&(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)))return
+ const rate=e.deltaMode===2 ? .55 : e.deltaMode===1 ? .04 : e.ctrlKey ? .006 : .0012
+ e.preventDefault();zoom(Math.exp(clamp(e.deltaY*rate,-.6,.6)))
 },{passive:false})
 cv.oncontextmenu=e=>e.preventDefault()
 function pan(dx,dy){
