@@ -1726,7 +1726,7 @@ $('help').onclick=()=>popup(`<div class="eyebrow">Сансар 3D</div><h2>Уд�
 <p>Доод эгнээнээс очих газраа сонгоод чирж эргүүлнэ. Хулганы дугуй эсвэл хоёр хуруугаар ойртуулж, холдуулна. + болон − товчийг удаан дарж зайг тасралтгүй өөрчилнө. Бай тэмдэгтэй товчоор анхны харагдацад буцна.</p>
 <h3>Сансарт</h3><p>Зүүн дээд талын лого дээр дарж тойрог замуудыг бүхэлд нь харна. Цааш холдсоор Сүүн замд хүрнэ. Баруун дээд талын мушгиа тэмдэг, эсвэл давхаргын цэсээр хүссэн бүсдээ шууд очно. Баруун товчоор чирч, эсвэл WASD, Q, E товчоор ниснэ. Shift дарвал хурдасна. Огноог дарж одоогийн цагт шилжинэ. Зай авах товчоор хугацааг зогсоож, үргэлжлүүлнэ.</p>
 <p>Холдох үед гариг нэг пиксел болтол жижгэрнэ. Нарийн сум тухайн гаригийг заана. Нэр дээр нь дарж ойртоорой. Хулганы дугуйгаар үргэлжлүүлэн ойртоход шууд гадарга эсвэл үүлэн давхаргад очно.</p>
-<h3>Гадарга дээр</h3><p>Чирж эргэн тойрноо харна. 3D орчинд WASD эсвэл сумтай товчоор хөдөлнө. Дэлхий дээр Швейцарын Креста нуурын 360° зураг нээгдэнэ. Ангараг дээр бодит зураг болон 3D орчны хооронд шилжиж болно. Esc товчоор сансарт буцна.</p>
+<h3>Гадарга дээр</h3><p>Чирж эргэн тойрноо харна. 3D орчинд WASD эсвэл сумтай товчоор хөдөлнө. Дэлхий дээр Швейцарын Креста нуурын 360° зураг нээгдэнэ. Ангараг дээр бодит зураг болон 3D орчны хооронд шилжиж болно. Хулганы дугуйг хойш гүйлгэж хамгийн хол байрлалд хүргээд, дахин хойш гүйлгэвэл сансарт буцна. Мөн Esc дарж шууд буцаж болно.</p>
 <h3>Цаг агаар</h3><p>Гаргийн нэрийн доорх товчоор шуургыг түр унтрааж болно. 3D орчинд дахин ороход шуурга автоматаар асна. Ангараг дээр тоос босож, Бархасбадь, Санчирын үүлэн дотор аянга цахилна. Тэнгэрийн ван, Далайн ван дээр салхи ширүүснэ. Эдгээр үзэгдлийн хурд, харагдах байдлыг загварчилсан.</p>
 <small>NASA Science · <a href="https://science.nasa.gov/solar-system/planets/mars/10-things-dust-in-the-wind-on-mars-and-well-beyond/" target="_blank" rel="noopener">Ангарагийн тоос</a> · <a href="https://science.nasa.gov/photojournal/nasas-juno-mission-captures-lightning-on-jupiter/" target="_blank" rel="noopener">Бархасбадийн аянга</a> · <a href="https://science.nasa.gov/resource/lightning-flashing-on-saturn/" target="_blank" rel="noopener">Санчирын аянга</a> · <a href="https://science.nasa.gov/solar-system/10-things-tour-of-storms-across-the-solar-system/" target="_blank" rel="noopener">Гаргуудын шуурга</a></small>
 <h3>Сүүн зам ба сансрын гүн</h3><p>Сүүн замын төвд Sagittarius A* дээр дарвал хар нүхний загвар нээгдэнэ. Эргүүлж үзээд EHT дурангийн зурагтай харьцуулаарай. Цааш холдоход хөрш галактикууд, сансрын тор, ажиглагдах орчлон харагдана. «Орчлон» товч хамгийн алсын түвшинд шууд хүргэнэ.</p>
@@ -2338,7 +2338,7 @@ const paragraphs=[
  ['Доод эгнээнээс','Select a destination from the bottom bar. Drag to rotate and scroll or pinch to zoom. Hold + or − to zoom continuously. The target button resets the view.'],
  ['Зүүн дээд талын','The logo shows the orbits. Zoom out to reach the Milky Way. Use the spiral button or the layers menu to jump between scales. Right-drag to pan or use WASD, Q and E to fly. Hold Shift to go faster. Select the date for the current time. Press Space to pause or resume.'],
  ['Холдох үед гариг','When a planet shrinks to one pixel, a thin arrow points to it. Select its name to fly there. Keep scrolling in to descend directly to the surface or cloud tops.'],
- ['Чирж эргэн тойрноо харна.','Drag to look around. Move with WASD or the arrow keys in 3D scenes. Earth opens a 360° panorama of Lake Cresta, Switzerland. Mars offers a photograph and a 3D landscape. Press Esc to return to space.'],
+ ['Чирж эргэн тойрноо харна.','Drag to look around. Move with WASD or the arrow keys in 3D scenes. Earth opens a 360° panorama of Lake Cresta, Switzerland. Mars offers a photograph and a 3D landscape. Zoom all the way out, then scroll back once more to return to orbit. Press Esc to return immediately.'],
  ['Гаргийн нэрийн','Weather starts on each visit to the 3D view. Use the switch below the name to turn it off for that visit. Mars has blowing dust, Jupiter and Saturn have lightning inside their clouds, and Uranus and Neptune have strong winds. The effects and speeds are illustrative.'],
  ['Сүүн замын төвд','Select Sagittarius A* in the Milky Way to explore the black hole. Rotate the model or view the EHT image. Zoom farther out for nearby galaxies, the cosmic web and the observable universe. The Universe button takes you to the widest view.'],
  ['Гаригийн хэмжээ','Planets and orbital distances use the same scale. Positions use approximate orbital elements. The initial rotation angles, lighting and 3D terrain are illustrative. Clouds show simulated weather.'],
@@ -2405,6 +2405,8 @@ $('language').onclick=()=>setLanguage(!english)
 const sc=$('sc'),mk=$('mk'),keys=new Set(),ptr=new Map(),reduced=matchMedia('(prefers-reduced-motion:reduce)').matches
 let surface=null,panorama=false,wide=false,elapsed=0,last=performance.now(),lastUI=-1,phase=0,changeId=0
 let zoomGoal=null,descent=null,carryUntil=0
+const maxSurfaceFov=88
+let fadingView=null,returnUntil=0
 const mobile=()=>!(innerHeight<571&&innerWidth>innerHeight)&&(innerWidth<=850||innerWidth<=innerHeight)
 const lookAt=b=>Math.atan2(-b.p[0],-b.p[2])+(b===sun?1.33:b.id==='saturn'?.54:b.id==='moon'?.69:1.01)
 const pitchOf=b=>b.id==='saturn'?.13:b===sun?.05:b.id==='earth'?.23:-.16
@@ -2620,19 +2622,55 @@ function approachSurface(dt){
  cam.dist=a.from+(a.b.R*1.012-a.from)*k
  camera.zoom=1+1.55*k*k
 }
-function handoff(){
- if(!descent?.enter||descent.t<1)return
- // Crossfade the last live orbital frame as the surface camera moves in.
+// Capture in the render turn, before the WebGL drawing buffer is discarded.
+function fadeCamera(outward){
+ fadingView?.remove()
  const frame=document.createElement('canvas')
  frame.width=cv.width;frame.height=cv.height
  frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;pointer-events:none'
  frame.getContext('2d').drawImage(cv,0,0)
  cv.after(frame)
+ fadingView=frame
+ const fade=frame.animate([{opacity:1,transform:'scale(1)'},{opacity:0,transform:outward?'scale(.84)':'scale(1)'}],{duration:385,easing:'ease-out',fill:'forwards'})
+ fade.onfinish=()=>{frame.remove();if(fadingView===frame)fadingView=null}
+}
+function handoff(){
+ if(!descent?.enter||descent.t<1)return
+ fadeCamera(false)
  descent.enter();renderLand(0)
- const fade=frame.animate([{opacity:1},{opacity:0}],{duration:385,easing:'ease-out',fill:'forwards'})
- fade.onfinish=()=>frame.remove()
+}
+function returnToOrbit(){
+ const b=surface
+ if(!reduced){
+  renderLand(0)
+  fadeCamera(true)
+ }
+ leave(b)
+ // Ignore the remainder of this outward wheel burst, including trackpad inertia.
+ returnUntil=performance.now()+(reduced?240:720)
+ if(reduced)return
+ const to=cam.dist
+ cam.dist=b.R*1.08
+ cruise={from:cam.dist,to,y:cam.yaw,p:cam.pitch,dy:0,pitch:cam.pitch,t:0,dur:.72}
+}
+function surfaceZoom(f,now){
+ // The animated landing FOV can briefly exceed the normal zoom limit.
+ if(site.swoop){site.swoop=0;landCam.fov=site.startFov}
+ if(f>1&&landCam.fov>=maxSurfaceFov){
+  // Require a further outward input after reaching the stop. Accumulate
+  // small trackpad deltas without treating a stray pixel as a departure.
+  if(!site.lastOut||now-site.lastOut>250)site.outward=0
+  site.lastOut=now
+  site.outward+=Math.log(f)
+  if(site.outward>=.036)returnToOrbit()
+  return
+ }
+ site.outward=0
+ landCam.fov=clamp(landCam.fov*f,17,maxSurfaceFov)
+ landCam.updateProjectionMatrix()
 }
 function leave(b){
+ carryUntil=0
  changeId++;$('fade').style.opacity=0;surface=null;panorama=false;keys.clear();ptr.clear();freeLand();groundUI();lockOn(b)
 }
 $('return').onclick=()=>leave(sel)
@@ -2664,9 +2702,15 @@ function zoom(f){
   if(f<=1)return
   cancelDescent()
  }
- if(surface&&performance.now()<carryUntil)return
+ const now=performance.now()
+ if(surface){
+  if(f<1&&now<carryUntil)return
+  carryUntil=0
+  return surfaceZoom(f,now)
+ }
+ if(f>1&&now<returnUntil)return
+ returnUntil=0
  cruise=null
- if(surface){site.swoop=0;landCam.fov=clamp(landCam.fov*f,17,88);landCam.updateProjectionMatrix();return}
  // Wheel, pinch, on-screen controls and keyboard use the same approach.
  zoomGoal=f<1?sel:null
  if(!anim&&!cam.focus&&sel)refocus(sel)
