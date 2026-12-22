@@ -929,7 +929,10 @@ const skyFS=`
    c=mix(c,vec3(.39,.18,.11),1.-smoothstep(.013,.045,y));
    c=pow(c,vec3(.79));
   #elif BODY==3
-   vec3 c=texture2D(imageP,vec2(uv.x+.226,uv.y)).rgb;
+   // Look over the near shore at Crestasee. Wrap longitude derivatives at the seam.
+   vec2 dx=dFdx(uv),dy=dFdy(uv);
+   dx.x-=round(dx.x);dy.x-=round(dy.x);
+   vec3 c=textureGrad(imageP,vec2(uv.x-.049,uv.y),dx,dy).rgb;
   #else
    float r=distance(d,lightDir);
    vec3 c=mix(fog,zenith,pow(max(d.y,0.),.47));
@@ -1351,83 +1354,250 @@ function randomField(){
  }
  return fieldTex
 }
-const volumeFS=`
- varying vec3 vD;uniform sampler2D field,albedo;uniform float time;
- float fb(vec2 p){return texture2D(field,p).r;}
- float cells(vec2 p){
-  vec2 i=floor(p),f=fract(p);
-  float h=2.,g=2.;
-  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++){
-   vec2 cell=vec2(x,y),n=texture2D(field,(i+cell+.5)/256.).rg;
-   vec2 a=cell+.5+.445*sin(n*6.28+time*.31)-f;
-   float l=dot(a,a);g=min(max(h,l),g);h=min(h,l);
-  }
-  return sqrt(g)-sqrt(h);
+// A periodic atlas of convective cells, baked once per visit. Its other
+// channels provide mip-filtered noise for the flow, filaments and limb.
+function photosphereMap(){
+ const target=new THREE.WebGLRenderTarget(1536,1536,{
+  depthBuffer:false,stencilBuffer:false,generateMipmaps:true,
+  minFilter:THREE.LinearMipmapLinearFilter,magFilter:THREE.LinearFilter,
+  wrapS:THREE.RepeatWrapping,wrapT:THREE.RepeatWrapping
+ })
+ const plane=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+  uniforms:{field:{value:randomField()},cells:{value:acquire("granules")}},depthTest:false,depthWrite:false,
+  vertexShader:`void main(){gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`
+   uniform sampler2D field,cells;
+   // The original DKIST frame includes a white margin and a time stamp.
+   // Only the square field of view contributes to the intensity map.
+   float luma(vec2 uv){
+    vec3 c=texture2D(cells,vec2(.142,.13)+uv*.741).rgb;
+    return dot(c,vec3(.11,.74,.15));
+   }
+   void main(){
+    vec2 uv=gl_FragCoord.xy/1536.;
+    vec2 q=uv*.91,w=smoothstep(vec2(0.),vec2(.09),q);
+    float grain=mix(mix(luma(q+vec2(.91)),luma(q+vec2(0.,.91)),w.x),
+                    mix(luma(q+vec2(.91,0.)),luma(q),w.x),w.y);
+    gl_FragColor=vec4(grain,texture2D(field,uv).rgb);
+   }`
+ }))
+ const prev=R3.getRenderTarget()
+ plane.frustumCulled=false
+ R3.setRenderTarget(target)
+ R3.render(plane,landCam)
+ R3.setRenderTarget(prev)
+ plane.geometry.dispose();plane.material.dispose()
+ return target
+}
+const solarRadius=460
+const solarFS=`
+ varying vec3 vD;
+ uniform sampler2D plasma,activeRegion;
+ uniform float time;
+ const float R=${solarRadius.toFixed(1)};
+ vec3 convection(vec2 p){return texture2D(plasma,p/256.).gba-.5;}
+ // A second Inouye exposure resolves the fine penumbral strands.
+ vec2 spot(vec2 q,vec3 flow,vec3 micro){
+  vec2 p=q+.073*flow.xy+.026*micro.yz;
+  float a=1.-smoothstep(.54,1.13,length(p)+.115*flow.b);
+  vec2 uv=vec2(.51,.495)+clamp(p,vec2(-1.1),vec2(1.1))*.312;
+  vec3 rgb=texture2D(activeRegion,uv).rgb;
+  float signal=dot(rgb,vec3(.49,.45,.06));
+  return vec2(.091+1.13*signal,a);
+ }
+ vec3 heat(float x){
+  vec3 c=mix(vec3(.095,.014,.018),vec3(.72,.116,.014),smoothstep(.0,.50,x));
+  c=mix(c,vec3(1.,.49,.052),smoothstep(.39,.79,x));
+  return mix(c,vec3(1.,.94,.57),smoothstep(.72,1.10,x));
  }
  void main(){
   vec3 d=normalize(vD);
-  vec3 color=vec3(.01,.002,.004)+vec3(.91,.144,.009)*exp(-abs(d.y)*6.)+vec3(.69,.32,.056)*exp(-abs(d.y)*32.);
-  vec2 p=cameraPosition.xz+d.xz*cameraPosition.y/max(.001,-d.y);
-  float t=time*.001;
-  vec2 turb=texture2D(field,p*.008+t).rg-.5;
-  vec2 q=p+turb*.48;
-  float grains=fb(q*.063-t)+.51*fb(p*.17+t)+.235*fb(p*.3);
-  float c=cells(q*2.36+.22*grains);
-  float detail=smoothstep(.012,.24,c);
-  float gran=mix(.58,detail,1.-smoothstep(.14,.55,fwidth(p.x)+fwidth(p.y)));
-  vec3 chroma=texture2D(albedo,p*.022+turb*.02).rgb;
-  float v=clamp(.12+.22*grains+.32*gran+.41*chroma.g+.14*turb.y,0.,1.);
-  vec2 a=(p-vec2(3.,-9.))*vec2(.64,1.)+turb*.24;
-  float u=length(a);
-  float pen=.05*grains+.08*sin(atan(a.y,a.x)*53.+3.*u);
-  v*=.055+.37*smoothstep(.54,.97,u+pen)+.575*smoothstep(.91,1.96,u+pen);
-  vec3 fire=mix(vec3(.114,.016,.005),vec3(1.24,.235,.009),smoothstep(.04,.58,v));
-  fire+=vec3(.43,.805,.45)*smoothstep(.44,1.,v);
-  color=mix(color,fire,smoothstep(.0,.162,-d.y));
+  vec3 eye=cameraPosition+vec3(0.,R,0.);
+  float h=dot(cameraPosition,cameraPosition)+2.*R*cameraPosition.y;
+  float b=-dot(d,eye);
+  float rim=(sqrt(h)-b)/R;
+  float t=time*.19;
+  // Elongated, optically thin structures seen edge-on above the limb.
+  vec3 color=vec3(.022,.003,.011);
+  if(rim>-.056){
+   vec2 limb=cameraPosition.xz+sqrt(h)*d.xz;
+   vec2 az=limb/max(.01,length(limb));
+   vec3 corona=convection(az*6.7+rim*4.+t*.07);
+   vec3 haze=convection(az*38.+vec2(rim*22.,-rim*29.)-t*.34);
+   vec2 filament=az*(252.+86.*rim)+az.yx*vec2(-1.,1.)*(rim*(58.+140.*haze.r)+corona.r*2.);
+   vec3 sp=convection(filament+t*.53);
+   vec3 fine=convection(filament*2.81+sp.xy*.62-t*.42);
+   float y=max(0.,rim-.005*sp.x-.003*fine.y);
+   float stream=max(.0,.52+sp.y+.47*fine.r+.53*corona.x+.92*haze.z);
+   color+=vec3(.48,.047,.005)*exp(-7.2*y)*(.83+.6*corona.x+.33*corona.y+.24*haze.g);
+   color+=vec3(.56,.145,.008)*exp(-30.*y)*(.78+.18*sp.b+.53*corona.z+.35*haze.b);
+   color+=vec3(.62,.233,.028)*stream*exp(-y*(63.-16.*sp.y-25.*haze.x));
+  }
+  if(rim<.001){
+   // The shorter ray/sphere root avoids cancellation at shallow angles.
+   float dst=h/max(.1,b+sqrt(max(0.,b*b-h)));
+   vec2 p=cameraPosition.xz+d.xz*dst;
+   vec3 broad=convection(p*.58+vec2(.21,-.13)*t);
+   vec3 flow=convection(p*2.23+1.25*broad.xy+vec2(-.27,.33)*t);
+   vec2 q=p+.155*broad.yz+.063*flow.yx;
+   vec3 swirls=convection(q*8.4+flow.yz*.74+vec2(.36,.24)*t);
+   vec3 grit=convection(q*31.+swirls.xy*1.21-t*.56);
+   vec2 st=q+.017*swirls.xy+.006*grit.zy;
+   float grain=texture2D(plasma,(5.19*st+.19*flow.zx)/32.).r;
+   vec2 turn=mat2(.8,.6,-.6,.8)*st;
+   float small=texture2D(plasma,(turn*8.74-.39*swirls.xy+.28*t)/32.).r;
+   float age=smoothstep(-.39,.49,flow.b+.31*broad.b);
+   float v=.032+mix(grain,small,.074+.37*age)*.929;
+   v+=dot(broad,vec3(.18,-.174,.125))+.145*flow.y+.09*swirls.b+.089*grit.r;
+   vec3 pores=convection(q*78.+t*.13+swirls.xy*1.8);
+   v+=.107*pores.g+.068*pores.b;
+   // Pairs of pores and irregular sunspots in the active belts.
+   vec2 a=(vec2(q.x,-q.y)-vec2(1.32,5.8))*vec2(.60,.58);
+   vec2 a2=(q-vec2(2.91,-4.94))*vec2(1.63,2.13);
+   vec2 a3=(q-vec2(-4.69,-7.25))*vec2(1.04,1.12);
+   vec2 a4=(q-vec2(-2.01,5.68))*vec2(.55,.81);
+   vec2 a5=(q-vec2(8.3,1.36))*vec2(.78,.51);
+   // The close pair can overlap. Blend independent contributions there.
+   if(dot(a3,a3)<dot(a,a))a=a3;
+   if(dot(a4,a4)<dot(a,a))a=a4;
+   if(dot(a5,a5)<dot(a,a))a=a5;
+   vec2 umbra=spot(a,broad,swirls);
+   vec2 satellite=spot(vec2(-a2.y,a2.x),flow,grit);
+   v=mix(v,umbra.x+.06*grit.g+.063*pores.b,umbra.y);
+   v=mix(v,satellite.x+.073*grit.r+.093*pores.g,satellite.y);
+   // Bright plage around the bases of the main loop systems.
+   vec2 flux=(p-vec2(1.15,-7.1))*vec2(.63,1.22);
+   vec2 flux2=(p-vec2(-3.6,-9.2))*vec2(.81,1.13);
+   float glow=exp(-.95*min(dot(flux,flux),dot(flux2,flux2)));
+   float oblique=1.-smoothstep(.0,.31,-rim);
+   float network=convection(p*.98+flow.rg*.29+swirls.xy*.18).g;
+   v+=.36*network*oblique;
+   vec3 fire=heat(v+.034);
+   fire=mix(fire,vec3(.78,.163,.016),.30*oblique*oblique);
+   fire+=vec3(.072,.005,.002)*oblique;
+   fire+=vec3(.15,.25,.093)*glow*(1.+.7*flow.r+.43*swirls.x);
+   color=mix(fire,color,smoothstep(-.051,.001,rim));
+  }
   gl_FragColor=vec4(color,1.);
  }`
 function solarArcs(){
- // Filaments follow arching flux tubes. Each strip stays tangent to the
- // magnetic loop and faces the observer as they fly around it.
  const rnd=randomizer(143),verts=[],tangent=[],params=[],indices=[]
- for(const [x,z,r,h,skew] of [[3,-18,6,7,.23],[-12,-23,5,5.4,-.3],[-3,-44,8,7,.4],[18,5,8,9,.26],[3,23,6,5,.45],[-23,4,8,7,-.36]]){
-  for(let j=0;j<65;j++){
-   const a=rnd(),rad=r*(.71+.59*a),height=h*(.67+.53*a+.18*rnd()),offs=(rnd()-.5)*r*.45
-   const seed=rnd()*6.28,width=j%7===0?.67:.025+rnd()**2*.184
-   function pos(u){
-    const X=rad*Math.cos(u),Y=height*Math.sin(u)
-    return [x+X+Y*skew+.14*Math.sin(6*u+seed)+.053*Math.sin(19*u+seed),Y+.119*Math.cos(8*u+seed),z+offs+.22*X+.4*Math.sin(4*u+seed)]
+ const height=(x,z)=>-(x*x+z*z)/(2*solarRadius)
+ // Each bundle connects two magnetic footpoints on the photosphere.
+ // Tilt, shear and the direction of flow are independent for each bundle.
+ const bundles=[
+  [.27,-10.4,8.81,-13.2,6.09,.128,55],
+  [1.15,-7.1,5.76,-11.74,3.62,-.19,32],
+  [-11.9,-15.7,-3.6,-9.2,4.13,-.34,34],
+  [-12.,-27.,.8,-28.6,4.24,.18,26],
+  [13.1,-8.1,17.4,6.8,6.19,.56,40],
+  [15.1,10.4,2.3,12.,5.05,-.36,31],
+  [3.1,15.5,-9.8,12.6,7.92,.31,42],
+  [-11.3,7.5,-12.,-6.2,4.98,.56,34],
+  [-18.,2.4,-19.5,-16.8,7.87,-.42,27]
+ ]
+ function strand(fn,seed,width,n){
+  const first=verts.length/3
+  let prev=fn(0),p=prev
+  for(let i=0;i<=n;i++){
+   const u=i/n,next=i===n?p:fn((i+1)/n)
+   const o=first+2*i
+   for(const side of [-1,1]){
+    verts.push(...p)
+    tangent.push(next[0]-prev[0],next[1]-prev[1],next[2]-prev[2])
+    params.push(side,width,u,seed)
    }
-   for(let i=0;i<=96;i++){
-    const idx=verts.length/3,u=i*Math.PI/96
-    const p=pos(u),t=sub(pos(u+.01),pos(u-.01))
-    for(const s of [-1,1]){
-     verts.push(...p);tangent.push(...t);params.push(s,width,u,seed)
-    }
-    if(i)indices.push(idx-2,idx-1,idx,idx,idx-1,idx+1)
-   }
+   if(i)indices.push(o-2,o-1,o,o,o-1,o+1)
+   prev=p;p=next
   }
+ }
+ for(const [x0,z0,x1,z1,top,lean,count] of bundles){
+  const heading=Math.atan2(z1-z0,x1-x0),ux=Math.cos(heading),uz=Math.sin(heading)
+  const drift=rnd()*6.28
+  for(let j=0;j<count;j++){
+   const layer=rnd(),h=top*(.71+.38*layer+.086*rnd())
+   const pitch=lean+.074*(rnd()-.5), twist=rnd()*6.28
+   const spread=(rnd()-.5)*top*.22, f=.17*(layer-.42)
+   const width=j%6===0?.45+rnd()*.79:.044+rnd()**2*.139
+   const seed=rnd()*6.28
+   function path(u){
+    const theta=u*Math.PI,s=Math.sin(theta)
+    const r=.5-(.5+f)*Math.cos(theta)+s*pitch
+    const bend=s*(.083*Math.sin(4*theta+drift)+.061*Math.sin(9*theta+twist)+.034*Math.cos(15*theta+seed))
+    const off=spread+.24*Math.sin(6*theta+twist)+s*h*.23*Math.sin(2*theta+drift)
+    const x=x0+(x1-x0)*r-uz*off+bend
+    const z=z0+(z1-z0)*r+ux*off-.66*bend
+    const y=height(x,z)+h*s*(1+.031*Math.cos(4*theta+drift)+.017*Math.cos(6*theta+twist))+bend
+    return [x,y,z]
+   }
+   strand(path,seed,width,72)
+  }
+ }
+ // Short jets break up the bright rim between the larger arches.
+ for(let j=0;j<940;j++){
+  const ang=rnd()*Math.PI*2, r=11+rnd()*19
+  const x=Math.cos(ang)*r,z=Math.sin(ang)*r,seed=rnd()*6.28
+  const h=.18+rnd()**3*1.45,lean=.29*Math.sin(ang*11.)+.15*Math.sin(seed)
+  strand(u=>[x+u*h*lean,height(x,z)+u*h,z+.16*u*Math.cos(seed)],seed,-(.022+.082*rnd()),3)
  }
  const g=new THREE.BufferGeometry()
  g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3))
  g.setAttribute('pathDir',new THREE.Float32BufferAttribute(tangent,3))
- g.setAttribute('props',new THREE.Float32BufferAttribute(params,4));g.setIndex(indices)
- const m=new THREE.Mesh(g,new THREE.ShaderMaterial({
-  uniforms:site.U,transparent:true,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthTest:false,depthWrite:false,forceSinglePass:true,
-  vertexShader:`uniform float time;attribute vec3 pathDir;attribute vec4 props;varying vec4 param;varying float altitude;
-  void main(){vec3 p=position;param=props;
-   p.x+=.145*sin(props.z*5.+props.w+time*.52);p.y+=.155*cos(props.z*9.+time*.6+props.w);
-   p+=normalize(cross(pathDir,cameraPosition-p))*props.x*props.y;
-   altitude=p.y;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-  fragmentShader:`uniform sampler2D field;uniform float time;varying vec4 param;varying float altitude;
-  void main(){
-   vec2 u=vec2(param.z*.16-time*.014,param.w+param.x*.019);
-   float a=texture2D(field,u).r*.54+.46*texture2D(field,u*3.4).g;
-   float w=exp(-param.x*param.x*5.)*(.11+2.*a*a)*smoothstep(0.,1.2,altitude);
-   float k=param.y>.45?.073:.184;
-   gl_FragColor=vec4(vec3(1.,.163+.175*a,.019)*w*k,1.);
-  }`
- }));m.renderOrder=5;groundScene.add(m)
+ g.setAttribute('props',new THREE.Float32BufferAttribute(params,4))
+ g.setIndex(indices)
+ const mesh=new THREE.Mesh(g,new THREE.ShaderMaterial({
+  uniforms:site.U,transparent:true,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+  depthTest:false,depthWrite:false,forceSinglePass:true,
+  vertexShader:`
+   uniform float time;attribute vec3 pathDir;attribute vec4 props;
+   varying vec4 param;varying float altitude;
+   void main(){
+    vec3 p=position;
+    param=props;
+    float f=props.z,seed=props.w;
+    float wave=sin(f*3.14159);
+    if(props.y>0.){
+     float t=time*.52;
+     p.x+=wave*(.19*sin(p.y*.91+t)+.054*cos(21.*f+seed+t));
+     p.y+=wave*(.18*sin(p.x*.57+t*.64)+.095*sin(f*14.+t+seed));
+     p.z+=wave*.14*sin(seed+t*.44+f*9.);
+    }else{
+     p.y+=f*.16*sin(time*1.29+seed);
+     p.x+=f*.086*cos(time*.73+seed);
+    }
+    altitude=p.y+dot(p.xz,p.xz)/${(solarRadius*2).toFixed(1)};
+    vec3 axis=cross(pathDir,cameraPosition-p);
+    float size=max(abs(props.y),.0039*length(cameraPosition-p));
+    p+=axis*inversesqrt(max(dot(axis,axis),1.e-9))*props.x*size;
+    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+   }`,
+  fragmentShader:`
+   uniform sampler2D field;uniform float time;
+   varying vec4 param;varying float altitude;
+   void main(){
+    float edge=param.x,seed=param.w,u=param.z;
+    float jet=step(param.y,0.);
+    float mist=step(.42,param.y);
+    float t=time*(.017+.009*cos(seed));
+    float along=u+t*sign(seed-3.14);
+    vec2 uv=vec2(along*28.,seed*33.+edge*(.87+mist*3.8));
+    float a=texture2D(field,uv/256.).r;
+    float b=texture2D(field,(uv*vec2(3.43,2.61)-vec2(13.*t,0.))/256.).g;
+    float threads=texture2D(field,(uv*vec2(3.39,5.83)+a*.63)/256.).b;
+    float pulse=.66+.34*cos(8.*u+seed+time*.57);
+    float emissivity=(.085+1.12*a*a+.61*b*b)*(.31+1.34*threads);
+    float radial=exp2(-5.33*edge*edge);
+    float intensity=radial*emissivity*pulse*smoothstep(.0,.28,altitude);
+    float knot=.54+.46*sin(7.1*u+.48*time+seed*.38);
+    vec3 col=mix(vec3(1.,.139,.024),vec3(1.,.76,.206),a*b);
+    col*=mix(.53,.055,mist)*(.54+.58*knot);
+    col+=vec3(.24,.32,.075)*exp(-1.6*max(0.,altitude))*(1.-.72*mist);
+    if(jet>.5)col=vec3(.81,.293,.039)*(1.-u);
+    gl_FragColor=vec4(col*intensity,1.);
+   }`
+ }))
+ mesh.renderOrder=5
+ groundScene.add(mesh)
 }
 // Starting views are independent of the free-flight controls.
 const cloudViews={
@@ -1439,8 +1609,9 @@ const cloudViews={
 function resetLand(){
  freeLand()
  const b=surface,i=b.T||0,view=cloudViews[b.id]
- groundYaw=0;groundPitch=panorama?(i===5?-.22:-.05):view?view.pitch:i===0?-.025:i===5||i===10?.09:-.085
- landCam.fov=panorama&&i===5?38:mobile()?72:60;landCam.updateProjectionMatrix()
+ groundYaw=b===sun&&innerHeight>innerWidth?-.24:0
+ groundPitch=panorama?(i===5?-.22:-.05):view?view.pitch:i===0?-.05:i===5||i===10?.09:-.085
+ landCam.fov=panorama&&i===5?38:b===sun&&innerHeight>innerWidth?82:mobile()?72:60;landCam.updateProjectionMatrix()
  const [soil,fog,zenith,depth,solar]=[
  [0,0,0,0,0],[0xb4a79b,0x241f1e,0x010001,.00025,.014],[0xb06125,0xffb436,0x773001,.006,.006],[0xdfdfdc,0xdee6ea,0x154075,.002,.005],[0xbdbbb7,0x101422,0x000005,.00027,.005],
  [0xd37744,0xefaf7c,0x58261b,.003,.004],[0xc26e42,0xffd6a1,0x3a1b20,0,0],[0xe1bf80,0xffdd9e,0x291c2a,0,0],[0x76c8cd,0xb7f4f3,0x163356,0,0],[0x4564d0,0x97ccff,0x030b32,0,0],[0xe9d6cb,0x39709c,0x02030b,.00068,.002]
@@ -1452,19 +1623,20 @@ function resetLand(){
   imageP:{value:i===3||panorama?acquire(b.id+'P'):null},spaceMap:{value:acquire('space')},earthMap:{value:acquire(i===10?'moon':'earth')}}
  const vol=b===sun||giant(b)
  if(i===5&&!panorama)U.dustField={value:stormField()}
- if(b===sun)U.albedo={value:acquire('sun')}
+ let granulation
+ if(b===sun){granulation=photosphereMap();U.plasma={value:granulation.texture};U.activeRegion={value:acquire('sunspot')}}
  if(view){
   U.storm={value:stormField()}
   U.lightDir.value.set(...view.sun,-1).normalize()
  }
  const sky=new THREE.Mesh(view?new THREE.PlaneGeometry(2,2):new THREE.SphereGeometry(4100,72,36),new THREE.ShaderMaterial({
- uniforms:U,vertexShader:view?gasVS:domeVS,fragmentShader:view?gasFS:vol?volumeFS:skyFS,depthTest:false,depthWrite:false,side:view?THREE.DoubleSide:THREE.BackSide,defines:{BODY:i,PHOTO:panorama?1:0}}))
+ uniforms:U,vertexShader:view?gasVS:domeVS,fragmentShader:view?gasFS:b===sun?solarFS:skyFS,depthTest:false,depthWrite:false,side:view?THREE.DoubleSide:THREE.BackSide,defines:{BODY:i,PHOTO:panorama?1:0}}))
  sky.renderOrder=-100;groundScene.add(sky)
  site={b,U,sky,height:()=>0,approach:panorama||reduced?0:1}
  if(view){sky.frustumCulled=false;site.clouds=makeCloudPass(sky,U,i)}
  if(!vol&&!panorama)stoneSite(b,U)
  if(i===5&&!panorama){landCam.layers.enable(1);movingSand(U)}
- if(b===sun)solarArcs()
+ if(b===sun){site.maps=[granulation];solarArcs()}
  landCam.position.set(0,view?view.height:vol?1.83:1.72+site.height(0,0),0)
 }
 function renderLand(dt){
@@ -1554,7 +1726,7 @@ $('help').onclick=()=>popup(`<div class="eyebrow">Сансар 3D</div><h2>Уд�
 <p>Доод эгнээнээс очих газраа сонгоод чирж эргүүлнэ. Хулганы дугуй эсвэл хоёр хуруугаар ойртуулж, холдуулна. + болон − товчийг удаан дарж зайг тасралтгүй өөрчилнө. Бай тэмдэгтэй товчоор анхны харагдацад буцна.</p>
 <h3>Сансарт</h3><p>Зүүн дээд талын лого дээр дарж тойрог замуудыг бүхэлд нь харна. Цааш холдсоор Сүүн замд хүрнэ. Баруун дээд талын мушгиа тэмдэг, эсвэл давхаргын цэсээр хүссэн бүсдээ шууд очно. Баруун товчоор чирч, эсвэл WASD, Q, E товчоор ниснэ. Shift дарвал хурдасна. Огноог дарж одоогийн цагт шилжинэ. Зай авах товчоор хугацааг зогсоож, үргэлжлүүлнэ.</p>
 <p>Холдох үед гариг нэг пиксел болтол жижгэрнэ. Нарийн сум тухайн гаригийг заана. Нэр дээр нь дарж ойртоорой. Хулганы дугуйгаар үргэлжлүүлэн ойртоход шууд гадарга эсвэл үүлэн давхаргад очно.</p>
-<h3>Гадарга дээр</h3><p>Чирж эргэн тойрноо харна. 3D орчинд WASD эсвэл сумтай товчоор хөдөлнө. Дэлхий дээр Швейцарын Изола нуурын 360° зураг нээгдэнэ. Ангараг дээр бодит зураг болон 3D орчны хооронд шилжиж болно. Esc товчоор сансарт буцна.</p>
+<h3>Гадарга дээр</h3><p>Чирж эргэн тойрноо харна. 3D орчинд WASD эсвэл сумтай товчоор хөдөлнө. Дэлхий дээр Швейцарын Креста нуурын 360° зураг нээгдэнэ. Ангараг дээр бодит зураг болон 3D орчны хооронд шилжиж болно. Esc товчоор сансарт буцна.</p>
 <h3>Цаг агаар</h3><p>Гаргийн нэрийн доорх товчоор шуургыг түр унтрааж болно. 3D орчинд дахин ороход шуурга автоматаар асна. Ангараг дээр тоос босож, Бархасбадь, Санчирын үүлэн дотор аянга цахилна. Тэнгэрийн ван, Далайн ван дээр салхи ширүүснэ. Эдгээр үзэгдлийн хурд, харагдах байдлыг загварчилсан.</p>
 <small>NASA Science · <a href="https://science.nasa.gov/solar-system/planets/mars/10-things-dust-in-the-wind-on-mars-and-well-beyond/" target="_blank" rel="noopener">Ангарагийн тоос</a> · <a href="https://science.nasa.gov/photojournal/nasas-juno-mission-captures-lightning-on-jupiter/" target="_blank" rel="noopener">Бархасбадийн аянга</a> · <a href="https://science.nasa.gov/resource/lightning-flashing-on-saturn/" target="_blank" rel="noopener">Санчирын аянга</a> · <a href="https://science.nasa.gov/solar-system/10-things-tour-of-storms-across-the-solar-system/" target="_blank" rel="noopener">Гаргуудын шуурга</a></small>
 <h3>Сүүн зам ба сансрын гүн</h3><p>Сүүн замын төвд Sagittarius A* дээр дарвал хар нүхний загвар нээгдэнэ. Эргүүлж үзээд EHT дурангийн зурагтай харьцуулаарай. Цааш холдоход хөрш галактикууд, сансрын тор, ажиглагдах орчлон харагдана. «Орчлон» товч хамгийн алсын түвшинд шууд хүргэнэ.</p>
@@ -1562,7 +1734,10 @@ $('help').onclick=()=>popup(`<div class="eyebrow">Сансар 3D</div><h2>Уд�
 <small>Гаригийн зургууд, одод — <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">Solar System Scope</a> / INOVE, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Хэмжээ, шахалт, өнгө, гэрэлтүүлгийг тохируулсан. Плутоны зураггүй хэсгийг ойролцоолсон.<br><br>
 <a href="https://science.nasa.gov/photojournal/pluto-color-map/" target="_blank" rel="noopener">Pluto PIA11707</a> — NASA/JHUAPL/SwRI.<br>
 <a href="https://science.nasa.gov/photojournal/mastcam-zs-first-360-degree-panorama/" target="_blank" rel="noopener">Mars PIA24264</a> — NASA/JPL-Caltech/MSSS/ASU. Жезеро тогоо, 2021.02.21.<br>
-<a href="https://polyhaven.com/a/lago_disola" target="_blank" rel="noopener">Lago d’Isola</a> — Andreas Mischok. Rocks Ground 05, Rocky Terrain, Gravelly Sand, Snow 02, Rock Face — Poly Haven, CC0.<br>
+<a href="https://commons.wikimedia.org/wiki/File:Crestasee_panosphere_20210614.jpg" target="_blank" rel="noopener">Crestasee panosphere 20210614</a> — Daniel Kraft, <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener">CC BY-SA 3.0</a>. Зургийг багасгаж, WebP хэлбэрээр шахсан.<br>
+<a href="https://nso.edu/press-release/new-images-released-by-nsfs-inouye-solar-telescope/" target="_blank" rel="noopener">Нарны гадаргын зураг</a> — NSF/AURA/NSO · DKIST, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Зургийн хэсгийг ашиглаж, өнгө болон хөдөлгөөнийг загварчилсан.<br>
+<a href="https://science.nasa.gov/svs/sdo-video-toolkit/" target="_blank" rel="noopener">SDO Video Toolkit</a> — NASA/SDO · NASA Goddard Space Flight Center, Tom Bridgman.<br>
+Rocks Ground 05, Rocky Terrain, Gravelly Sand, Snow 02, Rock Face — Poly Haven, CC0.<br>
 Галактикийн каталог — <a href="https://heasarc.gsfc.nasa.gov/W3Browse/all/neargalcat.html" target="_blank" rel="noopener">Karachentsev et al. (2013)</a>, <a href="https://heasarc.gsfc.nasa.gov/W3Browse/all/twomassrsc.html" target="_blank" rel="noopener">2MRS, Huchra et al. (2012)</a>, NASA HEASARC.<br>
 Үлдэгдэл цацраг — <a href="https://lambda.gsfc.nasa.gov/product/wmap/dr5/ilc_map_info.html" target="_blank" rel="noopener">NASA LAMBDA, WMAP9 ILC</a>. Температурын зөрүүг хөхөөс улаан руу өнгөөр илэрхийлсэн. Сансрын торны бүтэц нь загвар.<br>
 <a href="https://science.nasa.gov/photojournal/our-milky-way-gets-a-makeover-artist-concept/" target="_blank" rel="noopener">Сүүн замын зураг PIA10748</a> — NASA/JPL-Caltech, R. Hurt. Оддын цэгэн загвар нэмсэн.<br>
@@ -2097,8 +2272,15 @@ WASD эсвэл сумтай товчоор хөдлөх|Move with WASD or arrow
 Агаар мандал · 3D загвар|Atmosphere · 3D model
 Гадарга · 3D загвар|Surface · 3D model
 Жезеро тогоо · NASA, Perseverance|Jezero Crater · NASA Perseverance
-Изола нуур · Швейцар|Lago d’Isola · Switzerland
+Креста нуур · Швейцар|Lake Cresta · Switzerland
+. Зургийг багасгаж, WebP хэлбэрээр шахсан.|. Resized and compressed as WebP.
 3D орчинд буцах|Back to 3D
+Нарны титмийн бороо|Coronal rain on the Sun
+Бодит бичлэг · NASA|NASA footage
+Хөрсөн плазм соронзон орны шугам даган Нар руу бууж байна. Хэт ягаан туяаны дүрсийг өнгөөр ялгаж, хурдасгаж үзүүлэв.|Cooling plasma falls back toward the Sun along magnetic field lines. This time-lapse shows extreme ultraviolet observations in false color.
+Бичлэгийг нээж чадсангүй. Доорх холбоосоор NASA-гийн эх бичлэгийг үзээрэй.|Video unavailable. Use the NASA link below to watch the original footage.
+Нарны гадаргын зураг|Solar surface images
+. Зургийн хэсгийг ашиглаж, өнгө болон хөдөлгөөнийг загварчилсан.|. Portions of the images were sampled for the simulation. Color and motion are illustrative.
 Бодит зураг · 360°|Photo · 360°
 Тоосон шуурга|Dust storm
 Аянгатай шуурга|Lightning storm
@@ -2156,7 +2338,7 @@ const paragraphs=[
  ['Доод эгнээнээс','Select a destination from the bottom bar. Drag to rotate and scroll or pinch to zoom. Hold + or − to zoom continuously. The target button resets the view.'],
  ['Зүүн дээд талын','The logo shows the orbits. Zoom out to reach the Milky Way. Use the spiral button or the layers menu to jump between scales. Right-drag to pan or use WASD, Q and E to fly. Hold Shift to go faster. Select the date for the current time. Press Space to pause or resume.'],
  ['Холдох үед гариг','When a planet shrinks to one pixel, a thin arrow points to it. Select its name to fly there. Keep scrolling in to descend directly to the surface or cloud tops.'],
- ['Чирж эргэн тойрноо харна.','Drag to look around. Move with WASD or the arrow keys in 3D scenes. Earth opens a 360° panorama of Lago d’Isola, Switzerland. Mars offers a photograph and a 3D landscape. Press Esc to return to space.'],
+ ['Чирж эргэн тойрноо харна.','Drag to look around. Move with WASD or the arrow keys in 3D scenes. Earth opens a 360° panorama of Lake Cresta, Switzerland. Mars offers a photograph and a 3D landscape. Press Esc to return to space.'],
  ['Гаргийн нэрийн','Weather starts on each visit to the 3D view. Use the switch below the name to turn it off for that visit. Mars has blowing dust, Jupiter and Saturn have lightning inside their clouds, and Uranus and Neptune have strong winds. The effects and speeds are illustrative.'],
  ['Сүүн замын төвд','Select Sagittarius A* in the Milky Way to explore the black hole. Rotate the model or view the EHT image. Zoom farther out for nearby galaxies, the cosmic web and the observable universe. The Universe button takes you to the widest view.'],
  ['Гаригийн хэмжээ','Planets and orbital distances use the same scale. Positions use approximate orbital elements. The initial rotation angles, lighting and 3D terrain are illustrative. Clouds show simulated weather.'],
@@ -2385,10 +2567,11 @@ function groundUI(){
  if(b){
   $('viewtype').textContent=panorama?'Бодит панорам · 360°':b===sun?'Фотосфер · 3D загвар':giant(b)?'Агаар мандал · 3D загвар':'Гадарга · 3D загвар'
   $('location').innerHTML=b.n+icon('info')
-  $('place').textContent=panorama?(b.id==='mars'?'Жезеро тогоо · NASA, Perseverance':'Изола нуур · Швейцар') : notes[b.id][4]
-  $('photo').hidden=b.id!=='mars'
+  $('place').textContent=panorama?(b.id==='mars'?'Жезеро тогоо · NASA, Perseverance':'Креста нуур · Швейцар') : notes[b.id][4]
+  $('solarCredit').hidden=b!==sun
+  $('photo').hidden=b!==sun&&b.id!=='mars'
   weatherButton()
-  $('photo').innerHTML=icon(panorama?'land':'photo')+(panorama?'3D орчинд буцах':'Бодит зураг · 360°')
+  $('photo').innerHTML=b===sun?icon('play')+'Бодит бичлэг · NASA':icon(panorama?'land':'photo')+(panorama?'3D орчинд буцах':'Бодит зураг · 360°')
   localize($('ground'))
  }
  hint()
@@ -2408,7 +2591,7 @@ function visit(b,photo=false,fromZoom=false){
   cam.target=null
   descent={id,b,t:0,from:cam.dist,enter:null}
  }else if(!reduced)$('fade').style.opacity=1
- const need=photo?[b.id+'P']:b===sun||giant(b)?['clouds']:['stone','rock','gravel','rockN','gravelN','cliff','cliffN',...(b.T===10?['snow','snowN']:[])]
+ const need=photo?[b.id+'P']:b===sun?['granules','sunspot']:giant(b)?['clouds']:['stone','rock','gravel','rockN','gravelN','cliff','cliffN',...(b.T===10?['snow','snowN']:[])]
  need.forEach(acquire)
  const enter=()=>{
   if(id!==changeId)return
@@ -2453,7 +2636,25 @@ function leave(b){
  changeId++;$('fade').style.opacity=0;surface=null;panorama=false;keys.clear();ptr.clear();freeLand();groundUI();lockOn(b)
 }
 $('return').onclick=()=>leave(sel)
-$('photo').onclick=()=>visit(sel,!panorama)
+const solarFilm=$('solarFilm'),rainVideo=$('rainVideo')
+function showRain(){
+ keys.clear();ptr.clear()
+ if(!rainVideo.hasAttribute('src'))rainVideo.src=rainVideo.dataset.src
+ $('filmError').hidden=true
+ solarFilm.showModal()
+ solarFilm.scrollTop=0
+ rainVideo.currentTime=0
+ rainVideo.play().catch(()=>{if(rainVideo.error)$('filmError').hidden=false})
+}
+rainVideo.onerror=()=>{$('filmError').hidden=false}
+$('exitFilm').onclick=()=>solarFilm.close()
+solarFilm.onclick=e=>{
+ if(e.target!==solarFilm)return
+ const r=solarFilm.getBoundingClientRect()
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)solarFilm.close()
+}
+solarFilm.onclose=()=>{rainVideo.pause();keys.clear()}
+$('photo').onclick=()=>surface===sun?showRain():visit(sel,!panorama)
 $('land').onclick=()=>visit(sel)
 $('reset').onclick=()=>holeMode?openHole():surface?resetLand():level>=0?jump(level):sel?lockOn(sel):wideView()
 function zoom(f){
@@ -2512,7 +2713,7 @@ for(const id of ['plus','minus']){
  addEventListener('blur',stop)
 }
 addEventListener('wheel',e=>{
- if($('modal').open||e.target.closest('#options,#speeds')||!e.deltaY)return
+ if(solarFilm.open||$('modal').open||e.target.closest('#options,#speeds')||!e.deltaY)return
  // Let horizontal trackpad and Shift+wheel gestures scroll the planet strip.
  if(e.target.closest('#sc')&&(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY)))return
  const rate=e.deltaMode===2 ? .55 : e.deltaMode===1 ? .04 : e.ctrlKey ? .006 : .0012
@@ -2548,7 +2749,7 @@ cv.onpointermove=e=>{
  p.x=e.clientX;p.y=e.clientY
 }
 addEventListener('keydown',e=>{
- if($('modal').open||e.ctrlKey||e.metaKey||e.altKey)return
+ if(solarFilm.open||$('modal').open||e.ctrlKey||e.metaKey||e.altKey)return
  const k=e.code.replace('Key','').toLowerCase()
  if(k==='escape'){
   if(!$('options').hidden||!$('speeds').hidden){$('options').hidden=$('speeds').hidden=true;return}
@@ -2669,6 +2870,7 @@ function drawSpace(){
 }
 function frame(now){
  const dt=clamp((now-last)/1000,0,.1);last=now
+ if(solarFilm.open){requestAnimationFrame(frame);return}
  if(!paused||surface)elapsed+=dt
  if(holeMode)drawHole()
  else if(surface)renderLand(dt)

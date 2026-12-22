@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#030610">
 <title>Сансар 3D</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="viewer.css?v=c8c8e3987a">
+<link rel="stylesheet" href="viewer.css?v=1a2ca1a831">
 </head>
 <body>
 <canvas id="cv" aria-label="Сансрын интерактив 3D дүрслэл"></canvas>
@@ -57,6 +57,7 @@
  <div class="eyebrow" id="viewtype"></div>
  <button id="location" title="Дэлгэрэнгүй унших"></button>
  <div id="place"></div>
+ <div id="solarCredit" hidden><a href="https://nso.edu/press-release/new-images-released-by-nsfs-inouye-solar-telescope/" target="_blank" rel="noopener">NSF/AURA/NSO</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
  <div id="landActions"><button id="photo" class="glass" hidden></button><button id="climate" class="glass" aria-pressed="false" hidden></button></div>
 </section>
 <div id="zoom" class="glass">
@@ -71,14 +72,24 @@
 <div id="hint"></div>
 <nav id="dock" aria-label="Тэнгэрийн эрхэс"><div id="sc"></div></nav>
 <dialog id="modal" class="glass"><button id="close" class="round glass" data-icon="close" title="Хаах"></button><article id="article"></article></dialog>
+<dialog id="solarFilm" class="glass" aria-labelledby="filmName">
+ <div class="filmBar">
+  <div><small>NASA · SDO/AIA &nbsp; 2012.07.19</small><h2 id="filmName">Нарны титмийн бороо</h2></div>
+  <button class="round glass" id="exitFilm" data-icon="close" title="3D орчинд буцах" autofocus></button>
+ </div>
+ <video id="rainVideo" playsinline muted controls loop preload="none" data-src="coronal-rain.mp4" aria-labelledby="filmName" aria-describedby="filmCaption"></video>
+ <p id="filmError" hidden>Бичлэгийг нээж чадсангүй. Доорх холбоосоор NASA-гийн эх бичлэгийг үзээрэй.</p>
+ <p id="filmCaption"><span>Хөрсөн плазм соронзон орны шугам даган Нар руу бууж байна. Хэт ягаан туяаны дүрсийг өнгөөр ялгаж, хурдасгаж үзүүлэв.</span> <a href="https://science.nasa.gov/svs/sdo-video-toolkit/" target="_blank" rel="noopener">NASA/SDO · SVS ↗</a></p>
+</dialog>
 <div id="load"><div><div class="spinner"></div><b>Сансар</b><div id="lmsg">Дүрслэлийг бэлдэж байна…</div></div></div>
 
 <script>const ASSET={};</script>
 <script src="catalog.js"></script>
 <script src="atlas.js"></script>
-<script src="landscapes.js"></script>
+<script src="landscapes.js?v=a3ccdd4649"></script>
+<script src="solar.js?v=bad42e8bf1"></script>
 <script src="skies.js"></script>
 <script src="three.min.js"></script>
-<script src="app.js?v=aabbc4439a"></script>
+<script src="app.js?v=93fb597d33"></script>
 </body>
 </html>
